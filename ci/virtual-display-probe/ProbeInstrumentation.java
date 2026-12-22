@@ -4,15 +4,18 @@ import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
 import android.hardware.display.DisplayManager;
+import android.media.ImageReader;
 import android.hardware.display.VirtualDisplay;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.graphics.PixelFormat;
 import android.view.Display;
+import android.view.Surface;
 
-/** Inert API probe: creates virtual displays only; never launches or moves a task. */
+/** Synthetic API 31 lifecycle probe. It never creates, launches, or moves an Activity/task. */
 public final class ProbeInstrumentation extends Instrumentation {
-    // API 31 hidden SDK constant value; passed to the public API as a bit only.
-    private static final int FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 << 8;
+    private static final long POLL_TIMEOUT_MS = 5000L;
+    private static final long POLL_INTERVAL_MS = 50L;
 
     @Override
     public void onCreate(Bundle arguments) {
@@ -23,102 +26,192 @@ public final class ProbeInstrumentation extends Instrumentation {
     @Override
     public void onStart() {
         super.onStart();
-        String report = runProbe();
         Bundle result = new Bundle();
-        result.putString("probe", report);
+        result.putString("probe", runProbe());
         finish(Activity.RESULT_OK, result);
     }
 
     private String runProbe() {
         DisplayManager manager = (DisplayManager) getContext().getSystemService(Context.DISPLAY_SERVICE);
+        ImageReader reader = null;
+        VirtualDisplay vd = null;
+        int displayId = -1;
         boolean created = false;
-        boolean secondaryId = false;
-        boolean privateDisplayFlag = false;
-        boolean nullSurface = false;
+        boolean idRecorded = false;
+        boolean privateDisplay = false;
+        boolean initialPresent = false;
+        String initialState = "unknown";
+        boolean detached = false;
+        boolean pausePresent = false;
+        String pauseState = "unknown";
+        boolean reattached = false;
+        boolean resumedPresent = false;
+        String resumedState = "unknown";
+        boolean sameId = false;
         boolean released = false;
         boolean removed = false;
-        int displayId = -1;
-        VirtualDisplay display = null;
-        int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
-                | FLAG_DESTROY_CONTENT_ON_REMOVAL;
+        String exception = "none";
+        String stage = "image_reader";
 
+        String primaryBefore = readPrimaryState(manager);
         try {
-            display = manager.createVirtualDisplay("inert-vd-probe", 320, 240, 160, null, flags);
-            if (display != null) {
+            reader = ImageReader.newInstance(320, 240, PixelFormat.RGBA_8888, 2);
+            Surface inertSurface = reader.getSurface();
+            stage = "create";
+            vd = manager.createVirtualDisplay("inert-vd-pause-probe", 320, 240, 160,
+                    inertSurface, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
+            if (vd != null) {
                 created = true;
-                Display d = display.getDisplay();
-                if (d != null) {
-                    displayId = d.getDisplayId();
-                    secondaryId = displayId > Display.DEFAULT_DISPLAY;
-                    int observed = d.getFlags();
-                    privateDisplayFlag = (observed & Display.FLAG_PRIVATE) != 0;
+                Display createdDisplay = vd.getDisplay();
+                if (createdDisplay != null) {
+                    displayId = createdDisplay.getDisplayId();
+                    idRecorded = displayId > Display.DEFAULT_DISPLAY;
+                    privateDisplay = (createdDisplay.getFlags() & Display.FLAG_PRIVATE) != 0;
                 }
-                nullSurface = display.getSurface() == null;
-            }
-        } catch (SecurityException denied) {
-            // Emit only fixed outcome indicators; never include exception text.
-        } catch (RuntimeException rejected) {
-            // Emit only fixed outcome indicators; never include exception text.
-        } finally {
-            if (display != null) {
-                try {
-                    display.release();
-                    released = true;
-                } catch (RuntimeException ignored) {
-                    // No raw exception or platform log is included in the report.
+                if (!idRecorded) {
+                    exception = "display_id_invalid";
+                } else {
+                    stage = "initial_poll";
+                    Observation initial = waitForState(manager, displayId, Display.STATE_ON);
+                    initialPresent = initial.present;
+                    initialState = stateName(initial.state);
+                    if (initial.present && initial.state == Display.STATE_ON) {
+                        stage = "detach";
+                        vd.setSurface(null);
+                        detached = true;
+                        stage = "pause_poll";
+                        Observation paused = waitForState(manager, displayId, Display.STATE_OFF);
+                        pausePresent = paused.present;
+                        pauseState = stateName(paused.state);
+                        if (pausePresent && paused.state == Display.STATE_OFF) {
+                            stage = "reattach";
+                            vd.setSurface(inertSurface);
+                            reattached = true;
+                            Display afterAttach = vd.getDisplay();
+                            sameId = afterAttach != null && afterAttach.getDisplayId() == displayId;
+                            stage = "resume_poll";
+                            Observation resumed = waitForState(manager, displayId, Display.STATE_ON);
+                            resumedPresent = resumed.present;
+                            resumedState = stateName(resumed.state);
+                        }
+                    }
                 }
-            }
-        }
-
-        if (released && displayId > Display.DEFAULT_DISPLAY) {
-            long deadline = SystemClock.uptimeMillis() + 5000L;
-            do {
-                if (manager.getDisplay(displayId) == null) {
-                    removed = true;
-                    break;
-                }
-                SystemClock.sleep(50L);
-            } while (SystemClock.uptimeMillis() < deadline);
-        }
-
-        // AOSP Android 12/API 31 VIRTUAL_DISPLAY_FLAG_TRUSTED = 1 << 10 (0x400).
-        // This hidden flag is supplied literally; no hidden API is invoked.
-        String trusted = "not_created";
-        VirtualDisplay trustedDisplay = null;
-        try {
-            trustedDisplay = manager.createVirtualDisplay("inert-vd-probe-trusted", 320, 240, 160,
-                    null, flags | 0x40);
-            if (trustedDisplay == null) {
-                trusted = "returned_null";
             } else {
-                trusted = "created";
+                exception = "create_returned_null";
             }
         } catch (SecurityException denied) {
-            trusted = "security_denied";
+            exception = stage + "_security_denied";
         } catch (RuntimeException rejected) {
-            trusted = "other_rejected";
+            exception = stage + "_runtime_exception";
         } finally {
-            if (trustedDisplay != null) {
+            if (vd != null) {
                 try {
-                    trustedDisplay.release();
+                    vd.release();
+                    released = true;
+                } catch (RuntimeException rejected) {
+                    if ("none".equals(exception)) exception = "release_runtime_exception";
+                }
+            }
+            if (reader != null) {
+                try {
+                    reader.close();
                 } catch (RuntimeException ignored) {
-                    // No task or activity has been created by this probe.
+                    if ("none".equals(exception)) exception = "reader_close_runtime_exception";
                 }
             }
         }
 
-        return "untrusted_created=" + yes(created)
-                + " secondary_id_valid=" + yes(secondaryId)
-                + " private_display_flag=" + yes(privateDisplayFlag)
-                + " own_content_requested=yes"
-                + " destroy_on_removal_requested=yes"
-                + " surface_null=" + yes(nullSurface)
+        if (released && idRecorded) {
+            try {
+                long deadline = SystemClock.uptimeMillis() + POLL_TIMEOUT_MS;
+                do {
+                    if (manager.getDisplay(displayId) == null) {
+                        removed = true;
+                        break;
+                    }
+                    SystemClock.sleep(POLL_INTERVAL_MS);
+                } while (SystemClock.uptimeMillis() < deadline);
+            } catch (SecurityException denied) {
+                if ("none".equals(exception)) exception = "remove_poll_security_denied";
+            } catch (RuntimeException rejected) {
+                if ("none".equals(exception)) exception = "remove_poll_runtime_exception";
+            }
+        }
+
+        String primaryAfter = readPrimaryState(manager);
+        String primarySame = "unavailable";
+        if (!"unavailable".equals(primaryBefore) && !"unavailable".equals(primaryAfter)) {
+            primarySame = primaryBefore.equals(primaryAfter) ? "yes" : "no";
+        }
+
+        return "created=" + yes(created)
+                + " display_id_recorded=" + yes(idRecorded)
+                + " private=" + yes(privateDisplay)
+                + " initial_present=" + yes(initialPresent)
+                + " initial_state=" + initialState
+                + " detached=" + yes(detached)
+                + " pause_present=" + yes(pausePresent)
+                + " pause_state=" + pauseState
+                + " reattached=" + yes(reattached)
+                + " resumed_present=" + yes(resumedPresent)
+                + " resumed_state=" + resumedState
+                + " id_same=" + yes(sameId)
                 + " released=" + yes(released)
                 + " removed=" + yes(removed)
-                + " trusted=" + trusted;
+                + " primary_before=" + primaryBefore
+                + " primary_after=" + primaryAfter
+                + " primary_same=" + primarySame
+                + " exception=" + exception;
+    }
+
+    private static Observation waitForState(DisplayManager manager, int displayId, int expected) {
+        long deadline = SystemClock.uptimeMillis() + POLL_TIMEOUT_MS;
+        boolean present = false;
+        int state = Display.STATE_UNKNOWN;
+        do {
+            Display display = manager.getDisplay(displayId);
+            if (display == null) {
+                present = false;
+            } else {
+                present = true;
+                state = display.getState();
+                if (state == expected) return new Observation(true, state);
+            }
+            SystemClock.sleep(POLL_INTERVAL_MS);
+        } while (SystemClock.uptimeMillis() < deadline);
+        return new Observation(present, state);
+    }
+
+    private static String readPrimaryState(DisplayManager manager) {
+        try {
+            Display primary = manager.getDisplay(Display.DEFAULT_DISPLAY);
+            return primary == null ? "unavailable" : stateName(primary.getState());
+        } catch (SecurityException denied) {
+            return "unavailable";
+        } catch (RuntimeException rejected) {
+            return "unavailable";
+        }
+    }
+
+    private static String stateName(int state) {
+        if (state == Display.STATE_ON) return "on";
+        if (state == Display.STATE_OFF) return "off";
+        if (state == Display.STATE_DOZE) return "doze";
+        if (state == Display.STATE_DOZE_SUSPEND) return "doze_suspend";
+        return "unknown";
     }
 
     private static String yes(boolean value) {
         return value ? "yes" : "no";
+    }
+
+    private static final class Observation {
+        final boolean present;
+        final int state;
+
+        Observation(boolean present, int state) {
+            this.present = present;
+            this.state = state;
+        }
     }
 }
