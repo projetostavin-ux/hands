@@ -142,7 +142,7 @@ public final class ProbeInstrumentation extends Instrumentation {
     private static String primary(DisplayManager dm) {
         try {
             Display d = dm.getDisplay(Display.DEFAULT_DISPLAY);
-            return d == null ? "unavailable" : state(d.getState());
+            return d == null ? "unavailable" : state(new Observation(true, d.getState()));
         } catch (RuntimeException denied) { return "unavailable"; }
     }
     private static String state(Observation o) {
