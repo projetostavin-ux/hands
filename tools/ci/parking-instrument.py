@@ -1,0 +1,24 @@
+from pathlib import Path
+p = Path('app/src/main/java/com/kilon/agentvscreen/core/BackgroundOperation.kt')
+s = p.read_text()
+def replace(a,b):
+    global s
+    if s.count(a) != 1:
+        raise RuntimeError('Unexpected upstream source: instrumentation anchor mismatch')
+    s = s.replace(a,b,1)
+def log(tag):
+    return 'android.util.Log.i("AVSDiag", "' + tag + '")'
+replace('internal fun parkApp(sid: String, d: VScreenDisplay, pkg: String): Int = synchronized(parkingOps) {\n        checkParkingOwner(sid, d)', 'internal fun parkApp(sid: String, d: VScreenDisplay, pkg: String): Int = synchronized(parkingOps) {\n        '+log('P_ENTER')+'\n        checkParkingOwner(sid, d)')
+replace('val task = (VScreenHandoff.tasksOrNull(d.displayId) ?: throw parkingFailure())\n            .firstOrNull { it.pkg == pkg } ?: throw missingParkingTask(pkg)', 'val task = (VScreenHandoff.tasksOrNull(d.displayId) ?: run { '+log('P_SOURCE_UNKNOWN')+'; throw parkingFailure() })\n            .firstOrNull { it.pkg == pkg } ?: run { '+log('P_TASK_ABSENT')+'; throw missingParkingTask(pkg) }\n        '+log('P_TASK_FOUND')+'\n        android.util.Log.i("AVSDiag", if (task.foreground) "P_FOREGROUND_YES" else "P_FOREGROUND_NO")')
+replace('if (VScreenShell.isProtected(pkg)) throw parkingFailure(tr(S.background_operation_this_app_is_protected))', 'if (VScreenShell.isProtected(pkg)) { '+log('P_PROTECTED')+'; throw parkingFailure(tr(S.background_operation_this_app_is_protected)) }')
+replace('.getOrElse { throw parkingFailure(it.message) }.also { slot.displayId = it }', '.getOrElse { '+log('P_DISPLAY_FAILED')+'; throw parkingFailure(it.message) }.also { slot.displayId = it }\n        '+log('P_DISPLAY_READY'))
+replace('val landed = VScreenHandoff.tasksOrNull(hidden)?.any { it.taskId == task.taskId }', 'val landed = VScreenHandoff.tasksOrNull(hidden)?.any { it.taskId == task.taskId }\n        android.util.Log.i("AVSDiag", if (moved.isSuccess) "P_MOVE_RPC_OK" else "P_MOVE_RPC_FAILED")\n        android.util.Log.i("AVSDiag", when (landed) { true -> "P_LANDED_YES"; false -> "P_LANDED_NO"; null -> "P_LANDED_UNKNOWN" })')
+replace('internal fun unparkApp(sid: String, d: VScreenDisplay, pkg: String): Int = synchronized(parkingOps) {\n        checkParkingOwner(sid, d)', 'internal fun unparkApp(sid: String, d: VScreenDisplay, pkg: String): Int = synchronized(parkingOps) {\n        '+log('U_ENTER')+'\n        checkParkingOwner(sid, d)')
+replace('val slot = parking?.takeIf { it.sessionId == sid && it.active === d } ?: throw missingParkingTask(pkg)\n            slot to (slot.apps[pkg] ?: throw missingParkingTask(pkg))', 'val slot = parking?.takeIf { it.sessionId == sid && it.active === d } ?: run { '+log('U_SLOT_ABSENT')+'; throw missingParkingTask(pkg) }\n            slot to (slot.apps[pkg] ?: run { '+log('U_TASK_ABSENT')+'; throw missingParkingTask(pkg) })')
+replace('val hidden = slot.displayId ?: throw missingParkingTask(pkg)\n        val onActive = VScreenHandoff.tasksOrNull(d.displayId)?.any { it.taskId == task } == true', 'val hidden = slot.displayId ?: run { '+log('U_DISPLAY_ABSENT')+'; throw missingParkingTask(pkg) }\n        val onActive = VScreenHandoff.tasksOrNull(d.displayId)?.any { it.taskId == task } == true\n        android.util.Log.i("AVSDiag", if (onActive) "U_ALREADY_ACTIVE" else "U_NOT_ACTIVE_OR_UNKNOWN")')
+replace('val parked = VScreenHandoff.tasksOrNull(hidden) ?: throw parkingFailure()', 'val parked = VScreenHandoff.tasksOrNull(hidden) ?: run { '+log('U_HIDDEN_UNKNOWN')+'; throw parkingFailure() }')
+replace('if (parked.none { it.taskId == task }) {\n                synchronized(parkingLock)', 'if (parked.none { it.taskId == task }) {\n                '+log('U_HIDDEN_ABSENT')+'\n                synchronized(parkingLock)')
+replace('val moved = VScreenRemoteDisplay.moveTask(task, d.displayId, source = hidden)\n            if (VScreenHandoff.tasksOrNull(d.displayId)?.none { it.taskId == task } != false)\n                throw parkingFailure(moved.getOrNull()?.second ?: moved.exceptionOrNull()?.message)', 'val moved = VScreenRemoteDisplay.moveTask(task, d.displayId, source = hidden)\n            android.util.Log.i("AVSDiag", if (moved.isSuccess) "U_MOVE_RPC_OK" else "U_MOVE_RPC_FAILED")\n            if (VScreenHandoff.tasksOrNull(d.displayId)?.none { it.taskId == task } != false) {\n                '+log('U_MOVE_UNCONFIRMED')+'\n                throw parkingFailure(moved.getOrNull()?.second ?: moved.exceptionOrNull()?.message)\n            }')
+replace('if (!VScreenShell.bringToFront(d.displayId, task)) throw parkingFailure(tr(S.background_operation_the_task_is_not_in))', 'if (!VScreenShell.bringToFront(d.displayId, task)) { '+log('U_FRONT_FAILED')+'; throw parkingFailure(tr(S.background_operation_the_task_is_not_in)) }\n        '+log('U_FRONT_OK'))
+p.write_text(s)
+print('Instrumentation anchors validated; fixed categorical markers only.')
