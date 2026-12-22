@@ -1,0 +1,47 @@
+name: Inert virtual display API 31 probe
+
+on:
+  push:
+    branches: [probe-virtual-display-api31]
+    paths:
+      - .github/workflows/virtual-display-api31-probe.yml
+      - ci/virtual-display-probe/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out isolated probe branch
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+
+      - name: Require hosted-runner KVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm || { echo 'KVM unavailable'; exit 1; }
+          sudo chmod a+rw /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+
+      - name: Set up pinned Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Build and run on disposable Android 12 emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 31
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: true
+          script: bash ci/virtual-display-probe/run-probe.sh
