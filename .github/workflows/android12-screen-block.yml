@@ -36,6 +36,8 @@ jobs:
           test -n "$SDK"
           SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
           test -x "$SDKMANAGER"
+          # sdkmanager may close stdin after license acceptance; avoid treating yes(1)'s SIGPIPE as failure.
+          set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$SDK" 'platforms;android-35' 'build-tools;35.0.0'
       - name: Run focused Robolectric tests and build debug APK
         run: ./gradlew --no-daemon --stacktrace :hands-app:testDebugUnitTest --tests app.hermes.hands.Android12ControlPolicyTest --tests app.hermes.hands.Android12RuntimeBlockTest :hands-app:assembleDebug
