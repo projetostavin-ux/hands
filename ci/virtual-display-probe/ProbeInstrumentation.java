@@ -81,8 +81,8 @@ public final class ProbeInstrumentation extends Instrumentation {
             } while (SystemClock.uptimeMillis() < deadline);
         }
 
-        // API 31 VIRTUAL_DISPLAY_FLAG_TRUSTED (0x40), intentionally specified as
-        // a literal so this public-SDK-only probe does not depend on hidden APIs.
+        // AOSP Android 12/API 31 VIRTUAL_DISPLAY_FLAG_TRUSTED = 1 << 10 (0x400).
+        // This hidden flag is supplied literally; no hidden API is invoked.
         String trusted = "not_created";
         VirtualDisplay trustedDisplay = null;
         try {
