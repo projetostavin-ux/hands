@@ -15,6 +15,12 @@ public final class ProbeInstrumentation extends Instrumentation {
     private static final int FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 << 8;
 
     @Override
+    public void onCreate(Bundle arguments) {
+        super.onCreate(arguments);
+        start();
+    }
+
+    @Override
     public void onStart() {
         super.onStart();
         String report = runProbe();

@@ -45,14 +45,16 @@ keytool -genkeypair -noprompt -keystore "$BUILD/probe.keystore" \
 adb install -t "$BUILD/probe.apk" >/dev/null 2>&1
 phase=instrumentation
 set +e
-INSTRUMENTATION_OUTPUT="$(adb shell am instrument -w "$PACKAGE/.ProbeInstrumentation" 2>/dev/null)"
+INSTRUMENTATION_OUTPUT="$(timeout 120s adb shell am instrument -w "$PACKAGE/.ProbeInstrumentation" 2>/dev/null)"
 INSTRUMENTATION_EXIT=$?
 set -e
 
 # Accept only the single fixed-key report emitted by the inert instrumentation.
 REPORT="$(printf '%s\n' "$INSTRUMENTATION_OUTPUT" | sed -n 's/^INSTRUMENTATION_RESULT: probe=//p' | head -n 1)"
 if [[ -z "$REPORT" ]]; then
-  if [[ "$INSTRUMENTATION_OUTPUT" == *'FATAL EXCEPTION'* ]]; then
+  if [[ "$INSTRUMENTATION_EXIT" -eq 124 ]]; then
+    echo 'RESULT instrumentation_diag=timeout'
+  elif [[ "$INSTRUMENTATION_OUTPUT" == *'FATAL EXCEPTION'* ]]; then
     echo 'RESULT instrumentation_diag=process_crash'
   elif [[ "$INSTRUMENTATION_OUTPUT" == *'Permission Denial'* ]]; then
     echo 'RESULT instrumentation_diag=permission_denial'

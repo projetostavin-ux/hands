@@ -1,10 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.projetostavin.vdprobe">
     <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="31" />
-    <application android:label="Virtual display probe" android:debuggable="true">
-        <instrumentation
-            android:name=".ProbeInstrumentation"
-            android:targetPackage="org.projetostavin.vdprobe"
-            android:label="Virtual display probe instrumentation" />
-    </application>
+    <application android:label="Virtual display probe" android:debuggable="true" />
+    <instrumentation
+        android:name=".ProbeInstrumentation"
+        android:targetPackage="org.projetostavin.vdprobe"
+        android:label="Virtual display probe instrumentation" />
 </manifest>
