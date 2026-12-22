@@ -33,28 +33,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: gradle
-          cache-dependency-path: agent-vscreen/gradle/wrapper/gradle-wrapper.properties
-      - name: Install Android compile SDK 37
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -n "${ANDROID_HOME:-}"
-          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          if [[ ! -x "$sdkmanager" ]]; then
-            sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
-          fi
-          test -x "$sdkmanager"
-          yes | "$sdkmanager" --licenses >/dev/null
-          "$sdkmanager" platforms;android-37 build-tools;37.0.0
       - name: Verify pinned source and apply patch
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C agent-vscreen rev-parse HEAD)" = 45bfbe71529a73ba06dceba738d1e74110919b45
-          base64 --decode ci/agent-vscreen-resume-fail-closed.patch.gz.b64 | gzip --decompress > "$RUNNER_TEMP/agent-vscreen-resume-fail-closed.patch"
-          git -C agent-vscreen apply --check "$RUNNER_TEMP/agent-vscreen-resume-fail-closed.patch"
-          git -C agent-vscreen apply "$RUNNER_TEMP/agent-vscreen-resume-fail-closed.patch"
-      - name: Run only SurfaceLifecycleTest (no emulator/device)
-        working-directory: agent-vscreen
-        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests com.kilon.agentvscreen.core.SurfaceLifecycleTest
+          test $(git -C agent-vscreen rev-parse HEAD) = 45bfbe71529a73ba06dceba738d1e74110919b45
+          base64 --decode ci/agent-vscreen-resume-fail-closed.patch.gz.b64 | gzip --decompress > $RUNNER_TEMP/agent-vscreen-resume-fail-closed.patch
+          git -C agent-vscreen apply --check $RUNNER_TEMP/agent-vscreen-resume-fail-closed.patch
+          git -C agent-vscreen apply $RUNNER_TEMP/agent-vscreen-resume-fail-closed.patch
+      - name: Run production SurfaceLifecycle Kotlin/JVM unit tests
+        run: bash ci/run-surface-lifecycle-test.sh
