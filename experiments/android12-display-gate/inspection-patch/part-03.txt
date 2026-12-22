@@ -1,0 +1,63 @@
+ionKind.PRIMARY)
+-                if (!state.serving) ActionButton("Start service", onStart, Modifier.testTag("hands.start"), ActionKind.PRIMARY)
++                if (!state.serving && !android12InspectionOnly) ActionButton("Start service", onStart, Modifier.testTag("hands.start"), ActionKind.PRIMARY)
+                 if (state.streaming) ActionButton("Stop stream", onStopStream, Modifier.testTag("hands.stream.stop"), ActionKind.DANGER)
+                 if (state.armed) ActionButton("Stop control", onDisarm, Modifier.testTag("hands.disarm"), ActionKind.DANGER)
+                 if (state.serving) ActionButton("Stop service", onStopService, Modifier.testTag("hands.stop.service"), ActionKind.SECONDARY)
+             }
+         }
+-        HorizontalDivider(color = CompanionColor.Line)
+-        val showBatteryNotice = !state.batteryUnrestricted && (state.alwaysOn || state.serving)
+-        PreferenceToggle(
+-            "Always on",
+-            state.alwaysOn,
+-            { onAlwaysOn(!state.alwaysOn) },
+-            Modifier.testTag("hands.always_on.toggle"),
+-            summary = "Start automatically after a restart or update.",
+-        )
+-        PreferenceToggle(
+-            "Re-arm without asking",
+-            state.allowUnattendedRearm,
+-            { onUnattendedRearm(!state.allowUnattendedRearm) },
+-            Modifier.testTag("hands.unattended_rearm.toggle"),
+-            summary = "Let a paired agent turn phone control back on after a restart or when its time runs out.",
+-            showDivider = showBatteryNotice,
+-        )
+-        if (showBatteryNotice) {
+-            GroupBody {
+-                NoticeRow("Battery saver may stop Hands in the background.", "Allow", onBatteryOptimization,
+-                    Modifier.testTag("hands.always_on.battery"))
++        if (!android12InspectionOnly) {
++            HorizontalDivider(color = CompanionColor.Line)
++            val showBatteryNotice = !state.batteryUnrestricted && (state.alwaysOn || state.serving)
++            PreferenceToggle(
++                "Always on",
++                state.alwaysOn,
++                { onAlwaysOn(!state.alwaysOn) },
++                Modifier.testTag("hands.always_on.toggle"),
++                summary = "Start automatically after a restart or update.",
++            )
++            PreferenceToggle(
++                "Re-arm without asking",
++                state.allowUnattendedRearm,
++                { onUnattendedRearm(!state.allowUnattendedRearm) },
++                Modifier.testTag("hands.unattended_rearm.toggle"),
++                summary = "Let a paired agent turn phone control back on after a restart or when its time runs out.",
++                showDivider = showBatteryNotice,
++            )
++            if (showBatteryNotice) {
++                GroupBody {
++                    NoticeRow("Battery saver may stop Hands in the background.", "Allow", onBatteryOptimization,
++                        Modifier.testTag("hands.always_on.battery"))
++                }
+             }
+         }
+     }
+ 
+     GroupedSection("Agent screen") {
+-        ChoiceRow("Automatic", state.target == "auto", { onTarget("auto") },
+-            detail = "A separate screen while locked, your screen while unlocked.")
+-        HorizontalDivider(color = CompanionColor.Line)
+-        ChoiceRow("Separate screen", state.target == "agent", { onTarget("agent") },
+-            detail = "Agents work on a hidden screen while you use your phone. Needs Shizuku and Android 14.")
+-  
