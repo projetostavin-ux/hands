@@ -1,0 +1,52 @@
+name: Agent-VScreen resume patch
+
+on:
+  push:
+    branches: [exp/agent-vscreen-resume-ci-20261222]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-vscreen-resume-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolated-unit-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout hands experiment branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Checkout pinned Agent-VScreen source
+        uses: actions/checkout@v4
+        with:
+          repository: kilolonion/agent-vscreen
+          ref: 45bfbe71529a73ba06dceba738d1e74110919b45
+          path: agent-vscreen
+          persist-credentials: false
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+          cache-dependency-path: agent-vscreen/gradle/wrapper/gradle-wrapper.properties
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install compile SDK
+        run: sdkmanager "platforms;android-37" "build-tools;37.0.0"
+      - name: Verify pinned source and apply patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C agent-vscreen rev-parse HEAD)" = 45bfbe71529a73ba06dceba738d1e74110919b45
+          base64 --decode ci/agent-vscreen-resume-fail-closed.patch.gz.b64 | gzip --decompress > "$RUNNER_TEMP/agent-vscreen-resume-fail-closed.patch"
+          git -C agent-vscreen apply --check "$RUNNER_TEMP/agent-vscreen-resume-fail-closed.patch"
+          git -C agent-vscreen apply "$RUNNER_TEMP/agent-vscreen-resume-fail-closed.patch"
+      - name: Run only SurfaceLifecycleTest (no emulator/device)
+        working-directory: agent-vscreen
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests com.kilon.agentvscreen.core.SurfaceLifecycleTest
