@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Deliberately no permissions, services, providers, receivers, or network access. -->
+    <application
+        android:allowBackup="false"
+        android:label="Hands 12 display lab"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme"
+        android:usesCleartextTraffic="false">
+        <activity
+            android:name=".ProbeActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:finishOnTaskLaunch="true"
+            android:label="Synthetic display probe">
+        </activity>
+    </application>
+</manifest>
