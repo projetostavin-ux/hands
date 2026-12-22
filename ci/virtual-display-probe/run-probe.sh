@@ -25,8 +25,21 @@ done
 "$BT/aapt" package -f --min-sdk-version 31 --target-sdk-version 31 \
   -M "$ROOT/AndroidManifest.xml" -I "$ANDROID_JAR" -F "$BUILD/unsigned.apk"
 phase=javac
-javac -source 8 -target 8 -bootclasspath "$ANDROID_JAR" \
-  -d "$BUILD/classes" "$ROOT/ProbeInstrumentation.java" 2>/dev/null
+set +e
+JAVAC_OUTPUT="$(javac -source 8 -target 8 -bootclasspath "$ANDROID_JAR" \
+  -d "$BUILD/classes" "$ROOT/ProbeInstrumentation.java" 2>&1)"
+JAVAC_STATUS=$?
+set -e
+if [[ "$JAVAC_STATUS" -ne 0 ]]; then
+  if [[ "$JAVAC_OUTPUT" == *"cannot find symbol"* ]]; then JAVAC_DIAG=cannot_find_symbol
+  elif [[ "$JAVAC_OUTPUT" == *"package "*" does not exist"* ]]; then JAVAC_DIAG=missing_package
+  elif [[ "$JAVAC_OUTPUT" == *"incompatible types"* ]]; then JAVAC_DIAG=type_mismatch
+  elif [[ "$JAVAC_OUTPUT" == *"not public"* || "$JAVAC_OUTPUT" == *"has private access"* ]]; then JAVAC_DIAG=inaccessible_api
+  elif [[ "$JAVAC_OUTPUT" == *"';' expected"* || "$JAVAC_OUTPUT" == *"illegal start"* || "$JAVAC_OUTPUT" == *"reached end"* ]]; then JAVAC_DIAG=syntax_error
+  else JAVAC_DIAG=unclassified_compile_error; fi
+  echo "::error title=Javac diagnostic::$JAVAC_DIAG"
+  exit "$JAVAC_STATUS"
+fi
 phase=jar_d8
 jar cf "$BUILD/classes.jar" -C "$BUILD/classes" .
 "$BT/d8" --lib "$ANDROID_JAR" --min-api 31 --output "$BUILD/dex" "$BUILD/classes.jar" >/dev/null 2>&1
