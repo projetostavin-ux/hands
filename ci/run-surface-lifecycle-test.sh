@@ -26,11 +26,11 @@ cp $TEST $H/src/test/kotlin/com/kilon/agentvscreen/core/
 cat > $H/settings.gradle <<EOF
 pluginManagement { repositories { gradlePluginPortal(); mavenCentral() } }
 dependencyResolutionManagement { repositories { mavenCentral() } }
-rootProject.name = surface-lifecycle-isolated-test
+rootProject.name = "surface-lifecycle-isolated-test"
 EOF
 cat > $H/build.gradle <<EOF
-plugins { id org.jetbrains.kotlin.jvm version 2.4.20 }
-dependencies { testImplementation junit:junit:4.13.2 }
-test { useJUnit(); testLogging { events passed, failed, skipped } }
+plugins { id "org.jetbrains.kotlin.jvm" version "2.4.20" }
+dependencies { testImplementation "junit:junit:4.13.2" }
+test { useJUnit(); testLogging { events "passed", "failed", "skipped" } }
 EOF
 agent-vscreen/gradlew --no-daemon -p $H test
