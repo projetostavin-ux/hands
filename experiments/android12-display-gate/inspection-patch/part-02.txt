@@ -1,0 +1,57 @@
+ckage:$pkg")))
+                         }
+                     },
++                    android12InspectionOnly = android12InspectionOnly,
++                    android12Inventory = android12Inventory,
++                    onDiscoverAndroid12Displays = {
++                        lifecycleScope.launch {
++                            android12Inventory = withContext(Dispatchers.IO) { runtime.discoverAndroid12Displays() }
++                        }
++                    },
+                 )
+ 
+                 if (pairing.open || pairing.pending != null) {
+@@ -500,6 +509,9 @@ fun HandsScreen(
+     onClearInstallHistory: () -> Unit = {},
+     onOpenInstalledApp: (String) -> Unit = {},
+     onUninstallApp: (String) -> Unit = {},
++    android12InspectionOnly: Boolean = false,
++    android12Inventory: Android12DisplayInventory? = null,
++    onDiscoverAndroid12Displays: () -> Unit = {},
+ ) {
+     @Suppress("UNUSED_VARIABLE")
+     val ignoredAllow = onAllow
+@@ -545,7 +557,8 @@ fun HandsScreen(
+                 0 -> ControlTab(state, engine, permissions, privacyActive, onStart, onStopService, onDisarm, onStopStream, onBackend,
+                     onTarget, onShizuku, onOpenShizuku, onOverlay, onNotifications, onStartScreen, onProtect,
+                     onPrivateEntry, onAccessibilityToggle, onAlwaysOn, onUnattendedRearm, onBatteryOptimization,
+-                    installHistory, onInstallPermission, onClearInstallHistory, onOpenInstalledApp, onUninstallApp)
++                    installHistory, onInstallPermission, onClearInstallHistory, onOpenInstalledApp, onUninstallApp,
++                    android12InspectionOnly, android12Inventory, onDiscoverAndroid12Displays)
+                 1 -> ClientsTab(state, clients, remote, onRemote, onPair, onCopyFingerprint, onCreateToken, onRevokeClient, onRevoke)
+                 2 -> AccessTab(permissions, onPermission, onRefreshPermissions, onCopySecureGrant, onAccessibilityToggle)
+                 else -> AlertsTab(state, notificationSharing, permissions, onNotificationSharing, onStopSharing, onPermission,
+@@ -584,6 +597,9 @@ private fun ControlTab(
+     onClearInstallHistory: () -> Unit,
+     onOpenInstalledApp: (String) -> Unit,
+     onUninstallApp: (String) -> Unit,
++    android12InspectionOnly: Boolean,
++    android12Inventory: Android12DisplayInventory?,
++    onDiscoverAndroid12Displays: () -> Unit,
+ ) {
+     var protectDraft by remember(state.protectedPackages) { mutableStateOf(state.protectedPackages.joinToString("\n")) }
+     var showAllInstalls by remember { mutableStateOf(false) }
+@@ -592,6 +608,9 @@ private fun ControlTab(
+     GroupedSection("Session") {
+         GroupBody {
+             // The header chip already says Off / Ready; this line only adds who or why.
++            if (android12InspectionOnly) {
++                Text("Android 12 inspection mode: remote operations are denied except status and stop/disconnect.", style = CompanionType.Secondary)
++            }
+             if (state.armed) {
+                 Text(
+                     "${state.client} is in control.",
+@@ -630,96 +649,129 @@ private fun ControlTab(
+             sessionNotice(state)?.let { Text(it, style = CompanionType.Secondary, modifier = Modifier.testTag("hands.message")) }
+             FlowRow(horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm), verticalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
+                 if (privacyActive) ActionButton("Finish private entry", onPrivateEntry, kind = Act
