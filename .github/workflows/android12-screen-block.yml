@@ -1,7 +1,7 @@
 name: Android 12 control block (patch validation)
 on:
   push:
-    branches: [exp/android12-screen-block]
+    branches: [exp/android12-screen-block, exp/android12-side-effects-20261222]
     paths:
       - '.github/android12-control.patch'
       - '.github/workflows/android12-screen-block.yml'
