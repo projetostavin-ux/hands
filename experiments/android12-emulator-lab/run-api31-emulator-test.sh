@@ -23,4 +23,4 @@ if [[ "$state" != "device" || "$api" != "31" || "$qemu" != "1" ]]; then
 fi
 
 export ANDROID_SERIAL
-exec ./gradlew --no-daemon --max-workers=2 :app:connectedDebugAndroidTest
+exec ./gradlew --no-daemon --max-workers=2 :app:connectedDebugAndroidTest "$@"
