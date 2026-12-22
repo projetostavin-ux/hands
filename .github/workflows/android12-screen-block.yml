@@ -40,4 +40,19 @@ jobs:
           set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$SDK" 'platforms;android-35' 'build-tools;35.0.0'
       - name: Run focused Robolectric tests and build debug APK
-        run: ./gradlew --no-daemon --stacktrace :hands-app:testDebugUnitTest --tests app.hermes.hands.Android12ControlPolicyTest --tests app.hermes.hands.Android12RuntimeBlockTest :hands-app:assembleDebug
+        shell: bash
+        run: |
+          set +e
+          ./gradlew --no-daemon --stacktrace :hands-app:testDebugUnitTest --tests app.hermes.hands.Android12ControlPolicyTest --tests app.hermes.hands.Android12RuntimeBlockTest :hands-app:assembleDebug > "$RUNNER_TEMP/gradle-validation.log" 2>&1
+          result=$?
+          set -e
+          if [ "$result" -ne 0 ]; then
+            python3 - "$RUNNER_TEMP/gradle-validation.log" <<'PY'
+          import pathlib, sys
+          lines = pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          tail = "\\n".join(lines[-45:])[-6000:]
+          tail = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print("::error title=Gradle validation failure::" + tail)
+          PY
+            exit "$result"
+          fi
