@@ -1,0 +1,50 @@
+s.opt("enabled") == false))
+@@ -952,7 +967,7 @@ class HandsRuntime(
+                     val pm = context.getSystemService(android.os.PowerManager::class.java)
+                     val screenOn = pm?.isInteractive == true
+                     val shouldStartAgentScreen = (selected.target == "agent" || (selected.target == "auto" && (locked || !screenOn))) && state.value.displayId <= 0 && screenHost != null
+-                    if (shouldStartAgentScreen) {
++                    if (shouldStartAgentScreen && screenOperationBlockReason() == null) {
+                         runCatching {
+                             val id = screenHost?.start(720, 1280, 240) ?: 0
+                             if (id > 0) screenOpened(id)
+@@ -1087,6 +1102,7 @@ class HandsRuntime(
+     }
+ 
+     internal fun capturePrivateTarget(pkg: String, ref: String, snapshotId: String): PrivateFieldTarget {
++        requireScreenOperationsSupported()
+         check(!DeviceLanePolicy.isProtected(pkg, state.value.protectedPackages + context.packageName)) { "protected_package" }
+         val st = state.value
+         val display = if (st.target == "agent") st.displayId.takeIf { it > 0 } ?: error("agent_screen_unavailable") else 0
+@@ -1115,6 +1131,7 @@ class HandsRuntime(
+     }
+ 
+     private fun screenCommand(action: String, args: JSONObject, checkAllowed: () -> Unit): JSONObject {
++        requireScreenOperationsSupported()
+         if (action in HandsUiMacros.ACTIONS) {
+             checkAllowed()
+             val macroResult = HandsUiMacros.execute(
+@@ -1793,6 +1810,8 @@ class HandsRuntime(
+             "device.apps",
+             "device.display.move_task",
+         ) + HandsUiMacros.ACTIONS
++        private val ANDROID12_UNSAFE_ACTIONS = SCREEN_ACTIONS + HandsCameraOcrTools.ACTIONS + HandsEventEngine.ACTIONS +
++            setOf("device.secure_entry", "device.agent_screen.start", "device.stream.start", "device.keyguard.dismiss", "device.power.wake")
+         private val PASSIVE_ACTIONS = setOf("device.display.brightness.get", "device.device.info", "device.audio.volume.get",
+             "device.media.sessions", "device.media.now_playing", "device.notifications.nls", "device.power.battery", "device.battery",
+             "device.power.state", "device.power.thermal", "device.thermal",
+diff --git a/hands-app/src/main/java/app/hermes/hands/MainActivity.kt b/hands-app/src/main/java/app/hermes/hands/MainActivity.kt
+index 8d2f8a5..5f8221d 100644
+--- a/hands-app/src/main/java/app/hermes/hands/MainActivity.kt
++++ b/hands-app/src/main/java/app/hermes/hands/MainActivity.kt
+@@ -113,6 +113,8 @@ class MainActivity : ComponentActivity() {
+             val webhookDestinations by runtime.webhookDestinations.collectAsStateWithLifecycle()
+             val installHistory by runtime.installHistory.state.collectAsStateWithLifecycle()
+             val destination by requestedTab.collectAsStateWithLifecycle()
++            val android12InspectionOnly = Android12DisplayPolicy.isInspectionOnly(Build.VERSION.SDK_INT)
++            var android12Inventory by remember { mutableStateOf<Android12DisplayInventory?>(null) }
+             var token by remember { mutableStateOf<Pair<String, String>?>(null) }
+             LaunchedEffect(authorization) {
+                 if (token != null && token?.first != authorization) { finishManualToken(false); token = null }
+@@ -248,6 +250,13 @@ class MainActivity : ComponentActivity() {
+                             startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("pa
