@@ -19,7 +19,6 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - uses: android-actions/setup-android@v3
       - name: Preserve patch and checkout fixed base
         shell: bash
         run: |
@@ -30,6 +29,13 @@ jobs:
           git apply --check "$RUNNER_TEMP/android12-control.patch"
           git apply "$RUNNER_TEMP/android12-control.patch"
       - name: Install Android SDK packages
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$SDK"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$SDK" 'platforms;android-35' 'build-tools;35.0.0'
       - name: Run focused Robolectric tests and build debug APK
         run: ./gradlew --no-daemon --stacktrace :hands-app:testDebugUnitTest --tests app.hermes.hands.Android12ControlPolicyTest --tests app.hermes.hands.Android12RuntimeBlockTest :hands-app:assembleDebug
