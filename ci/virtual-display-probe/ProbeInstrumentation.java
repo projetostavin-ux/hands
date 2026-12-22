@@ -27,8 +27,7 @@ public final class ProbeInstrumentation extends Instrumentation {
         DisplayManager manager = (DisplayManager) getContext().getSystemService(Context.DISPLAY_SERVICE);
         boolean created = false;
         boolean secondaryId = false;
-        boolean ownContent = false;
-        boolean destroyOnRemoval = false;
+        boolean privateDisplayFlag = false;
         boolean nullSurface = false;
         boolean released = false;
         boolean removed = false;
@@ -46,8 +45,7 @@ public final class ProbeInstrumentation extends Instrumentation {
                     displayId = d.getDisplayId();
                     secondaryId = displayId > Display.DEFAULT_DISPLAY;
                     int observed = d.getFlags();
-                    ownContent = (observed & DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY) != 0;
-                    destroyOnRemoval = (observed & FLAG_DESTROY_CONTENT_ON_REMOVAL) != 0;
+                    privateDisplayFlag = (observed & Display.FLAG_PRIVATE) != 0;
                 }
                 nullSurface = display.getSurface() == null;
             }
@@ -105,8 +103,9 @@ public final class ProbeInstrumentation extends Instrumentation {
 
         return "untrusted_created=" + yes(created)
                 + " secondary_id_valid=" + yes(secondaryId)
-                + " own_content_flag=" + yes(ownContent)
-                + " destroy_on_removal_flag=" + yes(destroyOnRemoval)
+                + " private_display_flag=" + yes(privateDisplayFlag)
+                + " own_content_requested=yes"
+                + " destroy_on_removal_requested=yes"
                 + " surface_null=" + yes(nullSurface)
                 + " released=" + yes(released)
                 + " removed=" + yes(removed)

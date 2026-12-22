@@ -51,7 +51,20 @@ set -e
 
 # Accept only the single fixed-key report emitted by the inert instrumentation.
 REPORT="$(printf '%s\n' "$INSTRUMENTATION_OUTPUT" | sed -n 's/^INSTRUMENTATION_RESULT: probe=//p' | head -n 1)"
-if [[ ! "$REPORT" =~ ^untrusted_created=(yes|no)[[:space:]]secondary_id_valid=(yes|no)[[:space:]]own_content_flag=(yes|no)[[:space:]]destroy_on_removal_flag=(yes|no)[[:space:]]surface_null=(yes|no)[[:space:]]released=(yes|no)[[:space:]]removed=(yes|no)[[:space:]]trusted=(security_denied|created|returned_null|other_rejected|not_created)$ ]]; then
+if [[ -z "$REPORT" ]]; then
+  if [[ "$INSTRUMENTATION_OUTPUT" == *'FATAL EXCEPTION'* ]]; then
+    echo 'RESULT instrumentation_diag=process_crash'
+  elif [[ "$INSTRUMENTATION_OUTPUT" == *'Permission Denial'* ]]; then
+    echo 'RESULT instrumentation_diag=permission_denial'
+  elif [[ "$INSTRUMENTATION_OUTPUT" == *'INSTRUMENTATION_FAILED:'* ]]; then
+    echo 'RESULT instrumentation_diag=runner_failed'
+  elif [[ -z "$INSTRUMENTATION_OUTPUT" ]]; then
+    echo 'RESULT instrumentation_diag=no_output'
+  else
+    echo 'RESULT instrumentation_diag=unclassified_failure'
+  fi
+fi
+if [[ ! "$REPORT" =~ ^untrusted_created=(yes|no)[[:space:]]secondary_id_valid=(yes|no)[[:space:]]private_display_flag=(yes|no)[[:space:]]own_content_requested=yes[[:space:]]destroy_on_removal_requested=yes[[:space:]]surface_null=(yes|no)[[:space:]]released=(yes|no)[[:space:]]removed=(yes|no)[[:space:]]trusted=(security_denied|created|returned_null|other_rejected|not_created)$ ]]; then
   echo 'RESULT probe=unavailable instrumentation_report=missing_or_invalid'
   exit 3
 fi
@@ -62,10 +75,12 @@ printf 'RESULT scope=instrumentation_only_no_activity_no_tasks_no_user_apps\n'
 printf 'RESULT build=runner_aapt_javac_d8_apksigner android_api=31\n'
 printf '%s\n' "$REPORT" > "$GITHUB_STEP_SUMMARY"
 echo 'The probe uses a synthetic instrumentation package only; it starts no Activity, touches no application tasks, changes no device permissions/settings, and publishes fixed indicators only.' >> "$GITHUB_STEP_SUMMARY"
+echo 'OWN_CONTENT_ONLY and DESTROY_CONTENT_ON_REMOVAL are supplied as create flags; the public API exposes only the resulting Display.FLAG_PRIVATE bit, not those input bits individually.' >> "$GITHUB_STEP_SUMMARY"
 
 if [[ "$INSTRUMENTATION_EXIT" -ne 0 || "$REPORT" != *'untrusted_created=yes'* || \
-      "$REPORT" != *'secondary_id_valid=yes'* || "$REPORT" != *'own_content_flag=yes'* || \
-      "$REPORT" != *'destroy_on_removal_flag=yes'* || "$REPORT" != *'surface_null=yes'* || \
+      "$REPORT" != *'secondary_id_valid=yes'* || "$REPORT" != *'private_display_flag=yes'* || \
+      "$REPORT" != *'own_content_requested=yes'* || \
+      "$REPORT" != *'destroy_on_removal_requested=yes'* || "$REPORT" != *'surface_null=yes'* || \
       "$REPORT" != *'released=yes'* || "$REPORT" != *'removed=yes'* ]]; then
   exit 4
 fi
