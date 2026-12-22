@@ -46,7 +46,7 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           repository: projetostavin-ux/hands
-          ref: b9eef4b1cb702334d020ab698ced912ac8657f95
+          ref: 086c1a91e05297ffda8818180a510b1cc784d99a
           path: .parking-ci
           persist-credentials: false
       - name: Instrument parking with safe markers
@@ -116,7 +116,7 @@ jobs:
           if exceptions:
               print('::notice title=AVS exception type::' + ' | '.join(exceptions), flush=True)
           # Retrieve only fixed diagnostic markers, never raw logcat lines.
-          allowed_markers = {'P_LANDED_YES', 'U_HIDDEN_UNKNOWN', 'P_FOREGROUND_YES', 'U_FRONT_OK', 'U_NOT_ACTIVE_OR_UNKNOWN', 'P_PROTECTED', 'P_LANDED_NO', 'U_HIDDEN_ABSENT', 'U_MOVE_RPC_FAILED', 'U_TASK_ABSENT', 'U_SLOT_ABSENT', 'P_MOVE_RPC_OK', 'U_MOVE_RPC_OK', 'P_TASK_FOUND', 'U_MOVE_UNCONFIRMED', 'U_FRONT_FAILED', 'P_LANDED_UNKNOWN', 'P_SOURCE_UNKNOWN', 'U_DISPLAY_ABSENT', 'P_FOREGROUND_NO', 'P_MOVE_RPC_FAILED', 'P_ENTER', 'P_DISPLAY_FAILED', 'U_ALREADY_ACTIVE', 'P_DISPLAY_READY', 'P_TASK_ABSENT', 'U_ENTER'}
+          allowed_markers = {'U_NOT_ACTIVE_OR_UNKNOWN', 'P_MOVE_RPC_FAILED', 'P_DISPLAY_FAILED', 'U_MOVE_UNCONFIRMED', 'P_ENTER', 'P_FAIL_OTHER', 'P_FAIL_ILLEGAL_STATE', 'S_ACTIVE_OK', 'U_FRONT_OK', 'P_TASK_ABSENT', 'U_SLOT_ABSENT', 'S_VD_NULL', 'S_DM_BEGIN', 'S_VD_ILLEGAL_ARGUMENT', 'U_FRONT_FAILED', 'P_FAIL_ILLEGAL_ARGUMENT', 'P_FAIL_SECURITY', 'P_FAIL_PREVIOUS_PARKING', 'P_LANDED_NO', 'U_HIDDEN_ABSENT', 'S_VD_BEGIN', 'S_VD_OK', 'S_VD_OTHER', 'P_TASK_FOUND', 'U_MOVE_RPC_FAILED', 'P_SOURCE_UNKNOWN', 'P_DISPLAY_READY', 'U_ALREADY_ACTIVE', 'P_MOVE_RPC_OK', 'U_TASK_ABSENT', 'P_PROTECTED', 'P_FAIL_ACTIVE_MISSING', 'P_FOREGROUND_YES', 'P_FOREGROUND_NO', 'P_FAIL_TRUSTED_PERMISSION', 'P_LANDED_UNKNOWN', 'U_DISPLAY_ABSENT', 'U_MOVE_RPC_OK', 'S_DM_OK', 'S_SLOT_OK', 'U_HIDDEN_UNKNOWN', 'P_FAIL_VD_NULL', 'S_VD_SECURITY', 'S_ENTER', 'S_VD_ILLEGAL_STATE', 'P_LANDED_YES', 'U_ENTER', 'S_VD_TRUSTED_DENIED'}
           trace = subprocess.run(['adb', 'logcat', '-d', '-v', 'raw', '-s', 'AVSDiag:I', '*:S'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
           marker_lines = [s.strip() for s in trace.stdout.splitlines() if s.strip() in allowed_markers]
           print('::notice title=Parking trace::' + (' > '.join(marker_lines[:80]) if marker_lines else 'no markers captured'), flush=True)
