@@ -1,0 +1,32 @@
+name: Compilacao Android experimental
+on:
+  push:
+    branches: [experimento-politica]
+    paths: ['.github/workflows/android-experimento.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Aplicar correcoes experimentais
+        run: |
+          git apply --check experiments/proposed-fixes/android-HandsRuntime.kt.patch
+          git apply experiments/proposed-fixes/android-HandsRuntime.kt.patch
+          git apply experiments/proposed-fixes/android-HandsAgentDisplayTargetTest.kt.patch
+          git apply experiments/proposed-fixes/android-PlayInstallDispatchTest.kt.patch
+      - name: Preparar SDK Android
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Compilar e testar
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --max-workers=2 :hands-app:testDebugUnitTest --tests app.hermes.hands.PlayInstallDispatchTest --tests app.hermes.hands.HandsAgentDisplayTargetTest :hands-app:assembleDebug
+      - name: Conferir APK gerado
+        run: test -s hands-app/build/outputs/apk/debug/hands-app-debug.apk && echo 'APK debug gerado; nao distribuido'
