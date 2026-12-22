@@ -122,10 +122,10 @@ index 0000000..2f96757
 +}
 diff --git a/hands-app/src/test/java/app/hermes/hands/Android12RuntimeBlockTest.kt b/hands-app/src/test/java/app/hermes/hands/Android12RuntimeBlockTest.kt
 new file mode 100644
-index 0000000..d677986
+index 0000000..29ed22e
 --- /dev/null
 +++ b/hands-app/src/test/java/app/hermes/hands/Android12RuntimeBlockTest.kt
-@@ -0,0 +1,61 @@
+@@ -0,0 +1,64 @@
 +package app.hermes.hands
 +
 +import android.app.Application
@@ -140,6 +140,7 @@ index 0000000..d677986
 +import org.robolectric.RobolectricTestRunner
 +import org.robolectric.RuntimeEnvironment
 +import org.robolectric.annotation.Config
++import org.robolectric.shadows.ShadowEnvironment
 +
 +/** Exercises the real HandsRuntime dispatcher on API 31; no Activity or device is started. */
 +@RunWith(RobolectricTestRunner::class)
@@ -151,6 +152,8 @@ index 0000000..d677986
 +    private val client = ClientTokens.Client("android12-test-client", "test")
 +
 +    @Before fun setUp() {
++        // Provide a synthetic external volume for Android's storage-permission query.
++        ShadowEnvironment.addExternalDir("hands-test-external")
 +        ClientRegistryTest.RecordingTokens.reset()
 +        ClientRegistryTest.RecordingTokens.live += client.id
 +        val context = RuntimeEnvironment.getApplication()
