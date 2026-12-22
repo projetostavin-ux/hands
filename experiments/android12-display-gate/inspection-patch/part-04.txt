@@ -1,0 +1,49 @@
+      HorizontalDivider(color = CompanionColor.Line)
+-        ChoiceRow("This screen", state.target == "primary", { onTarget("primary") },
+-            detail = "Agents use the screen you see.")
+-        if (state.target in setOf("agent", "auto")) {
+-            HorizontalDivider(color = CompanionColor.Line)
++        if (android12InspectionOnly) {
+             GroupBody(verticalSpacing = CompanionSpace.Sm) {
++                Text("Android 12: remote control and capture are disabled.", style = CompanionType.RowTitle)
+                 Text(
+-                    when {
+-                        state.displayId > 0 -> "Agent screen ${state.displayId} is open"
+-                        state.target == "auto" -> "Opens automatically when the phone is locked"
+-                        else -> "No agent screen open"
+-                    },
+-                    style = CompanionType.Meta,
++                    "Only status and stop/disconnect commands are allowed remotely. This is a read-only list of public metadata for displays visible to Hands; it does not identify virtual displays, guarantee isolation, or select a control target.",
++                    style = CompanionType.Secondary,
+                 )
+-                if (state.target == "agent") {
+-                    ActionButton(
+-                        if (state.displayId > 0) "Close agent screen" else "Open agent screen",
+-                        if (state.displayId > 0) onDisarm else onStartScreen,
+-                        Modifier.testTag("hands.agent.open"),
+-                        if (state.displayId > 0) ActionKind.DANGER else ActionKind.SECONDARY,
+-                        enabled = state.serving,
++                ActionButton("Refresh visible display metadata", onDiscoverAndroid12Displays, kind = ActionKind.SECONDARY)
++                android12Inventory?.let { inventory ->
++                    Text("${inventory.observedDisplayCount} app-visible display(s); ${inventory.skippedDisplayCount} unreadable.", style = CompanionType.Caption)
++                    Text("Source: ${inventory.source}", style = CompanionType.Caption)
++                    inventory.warning?.let { Text(it, style = CompanionType.Caption, color = CompanionColor.TextDim) }
++                    if (inventory.visibleDisplays.isEmpty()) {
++                        Text("No readable app-visible display metadata.", style = CompanionType.Caption)
++                    }
++                    inventory.visibleDisplays.forEach { record ->
++                        Column(verticalArrangement = Arrangement.spacedBy(CompanionSpace.Xs)) {
++                            Text("${record.name.ifBlank { "Display" }} · reported ID ${record.displayId}", style = CompanionType.BodyEmphasis)
++                            Text("${record.widthPx}×${record.heightPx}px · ${record.densityDpi}dpi · state=${record.state}", style = CompanionType.Caption)
++                        }
++                    }
++                }
++            }
++        } else {
++            ChoiceRow("Automatic", state.target == "auto", { onTarget("auto") },
++                detail = "A separate screen while locked, your screen while unlocked.")
++            HorizontalDivider(color = CompanionColor.Line)
++            ChoiceRow("Separate screen", state.target == "agent", { onTarget("agent") },
++                detail = "Agents work on a hidden screen while you use your phone. Needs Shizuku and Android 14.")
++            HorizontalDivider(color = CompanionColor.Line)
++           
