@@ -37,7 +37,7 @@ phase=apk_signing
 )
 keytool -genkeypair -noprompt -keystore "$BUILD/probe.keystore" \
   -storepass android -keypass android -alias inert-probe \
-  -dname 'CN=Inert Virtual Display Probe' -keyalg RSA -keysize 2048 -validity 2 \
+  -dname 'CN=Inert Virtual Display Pause Probe' -keyalg RSA -keysize 2048 -validity 2 \
   >/dev/null 2>&1
 "$BT/apksigner" sign --ks "$BUILD/probe.keystore" --ks-pass pass:android \
   --key-pass pass:android --out "$BUILD/probe.apk" "$BUILD/unsigned.apk" >/dev/null 2>&1
@@ -49,7 +49,7 @@ INSTRUMENTATION_OUTPUT="$(timeout 120s adb shell am instrument -w "$PACKAGE/.Pro
 INSTRUMENTATION_EXIT=$?
 set -e
 
-# Accept only the single fixed-key report emitted by the inert instrumentation.
+# Accept only one fixed-key categorical report. Never print raw emulator output or exception text.
 REPORT="$(printf '%s\n' "$INSTRUMENTATION_OUTPUT" | sed -n 's/^INSTRUMENTATION_RESULT: probe=//p' | head -n 1)"
 if [[ -z "$REPORT" ]]; then
   if [[ "$INSTRUMENTATION_EXIT" -eq 124 ]]; then
@@ -65,24 +65,30 @@ if [[ -z "$REPORT" ]]; then
   else
     echo 'RESULT instrumentation_diag=unclassified_failure'
   fi
-fi
-if [[ ! "$REPORT" =~ ^untrusted_created=(yes|no)[[:space:]]secondary_id_valid=(yes|no)[[:space:]]private_display_flag=(yes|no)[[:space:]]own_content_requested=yes[[:space:]]destroy_on_removal_requested=yes[[:space:]]surface_null=(yes|no)[[:space:]]released=(yes|no)[[:space:]]removed=(yes|no)[[:space:]]trusted=(security_denied|created|returned_null|other_rejected|not_created)$ ]]; then
-  echo 'RESULT probe=unavailable instrumentation_report=missing_or_invalid'
   exit 3
 fi
-printf 'RESULT %s\n' "$REPORT"
-echo "::notice title=Virtual display probe::$REPORT"
-printf 'RESULT instrumentation_exit=%s\n' "$INSTRUMENTATION_EXIT"
-printf 'RESULT scope=instrumentation_only_no_activity_no_tasks_no_user_apps\n'
-printf 'RESULT build=runner_aapt_javac_d8_apksigner android_api=31\n'
-printf '%s\n' "$REPORT" > "$GITHUB_STEP_SUMMARY"
-echo 'The probe uses a synthetic instrumentation package only; it starts no Activity, touches no application tasks, changes no device permissions/settings, and publishes fixed indicators only.' >> "$GITHUB_STEP_SUMMARY"
-echo 'OWN_CONTENT_ONLY and DESTROY_CONTENT_ON_REMOVAL are supplied as create flags; the public API exposes only the resulting Display.FLAG_PRIVATE bit, not those input bits individually.' >> "$GITHUB_STEP_SUMMARY"
 
-if [[ "$INSTRUMENTATION_EXIT" -ne 0 || "$REPORT" != *'untrusted_created=yes'* || \
-      "$REPORT" != *'secondary_id_valid=yes'* || "$REPORT" != *'private_display_flag=yes'* || \
-      "$REPORT" != *'own_content_requested=yes'* || \
-      "$REPORT" != *'destroy_on_removal_requested=yes'* || "$REPORT" != *'surface_null=yes'* || \
-      "$REPORT" != *'released=yes'* || "$REPORT" != *'removed=yes'* ]]; then
+if [[ ! "$REPORT" =~ ^created=(yes|no)[[:space:]]display_id_recorded=(yes|no)[[:space:]]private=(yes|no)[[:space:]]initial_present=(yes|no)[[:space:]]initial_state=(on|off|doze|doze_suspend|unknown)[[:space:]]detached=(yes|no)[[:space:]]pause_present=(yes|no)[[:space:]]pause_state=(on|off|doze|doze_suspend|unknown)[[:space:]]reattached=(yes|no)[[:space:]]resumed_present=(yes|no)[[:space:]]resumed_state=(on|off|doze|doze_suspend|unknown)[[:space:]]id_same=(yes|no)[[:space:]]released=(yes|no)[[:space:]]removed=(yes|no)[[:space:]]primary_before=(on|off|doze|doze_suspend|unknown|unavailable)[[:space:]]primary_after=(on|off|doze|doze_suspend|unknown|unavailable)[[:space:]]primary_same=(yes|no|unavailable)[[:space:]]exception=(none|create_returned_null|display_id_invalid|image_reader_security_denied|image_reader_runtime_exception|create_security_denied|create_runtime_exception|initial_poll_security_denied|initial_poll_runtime_exception|detach_security_denied|detach_runtime_exception|pause_poll_security_denied|pause_poll_runtime_exception|reattach_security_denied|reattach_runtime_exception|resume_poll_security_denied|resume_poll_runtime_exception|release_runtime_exception|reader_close_runtime_exception|remove_poll_security_denied|remove_poll_runtime_exception)$ ]]; then
+  echo 'RESULT probe=unavailable instrumentation_report=invalid'
   exit 4
+fi
+printf 'RESULT %s\n' "$REPORT"
+printf 'RESULT instrumentation_exit=%s\n' "$INSTRUMENTATION_EXIT"
+printf 'RESULT scope=synthetic_image_reader_no_permissions_no_shizuku_no_activity_no_tasks_no_apps\n'
+printf 'RESULT claim_limit=display_lifecycle_only_not_task_retention_or_isolation\n'
+printf '%s\n' "$REPORT" > "$GITHUB_STEP_SUMMARY"
+echo 'Synthetic API 31 check: one private virtual display receives only an inert ImageReader surface. The script records the same display ID and state, detaches the surface, checks bounded OFF/presence, reattaches and checks bounded ON, then releases and checks removal. It requests no permissions, uses no Shizuku, reads no display content, and starts or moves no Activity/task.' >> "$GITHUB_STEP_SUMMARY"
+echo 'Primary display comparison uses only DisplayManager display ID 0 presence/state (no pixels or content). This does not establish that app tasks remain on a display or that a display is isolated.' >> "$GITHUB_STEP_SUMMARY"
+
+if [[ "$INSTRUMENTATION_EXIT" -ne 0 || \
+      "$REPORT" != *'created=yes'* || "$REPORT" != *'display_id_recorded=yes'* || \
+      "$REPORT" != *'private=yes'* || "$REPORT" != *'initial_present=yes'* || \
+      "$REPORT" != *'initial_state=on'* || "$REPORT" != *'detached=yes'* || \
+      "$REPORT" != *'pause_present=yes'* || "$REPORT" != *'pause_state=off'* || \
+      "$REPORT" != *'reattached=yes'* || "$REPORT" != *'resumed_present=yes'* || \
+      "$REPORT" != *'resumed_state=on'* || "$REPORT" != *'id_same=yes'* || \
+      "$REPORT" != *'released=yes'* || "$REPORT" != *'removed=yes'* || \
+      "$REPORT" != *'primary_same=yes'* && "$REPORT" != *'primary_same=unavailable'* || \
+      "$REPORT" != *'exception=none'* ]]; then
+  exit 5
 fi
