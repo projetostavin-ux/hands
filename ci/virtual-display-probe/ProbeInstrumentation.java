@@ -13,6 +13,7 @@ import android.view.Display;
 import android.view.Surface;
 
 /** API 31 synthetic probe. Never starts, creates, or moves any Activity/task. */
+// Surface invalidation is reported as observed; the probe accepts either API behavior.
 public final class ProbeInstrumentation extends Instrumentation {
     private static final int CYCLES = 3;
     private static final long TIMEOUT_MS = 5000L;
