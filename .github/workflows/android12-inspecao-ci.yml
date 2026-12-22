@@ -1,0 +1,60 @@
+name: Android 12 inspecao experimental
+on:
+  push:
+    branches: [android12-inspecao-experimental]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Aplicar adaptacao de inspecao
+        run: |
+          cat experiments/android12-display-gate/inspection-patch/part-*.txt > "$RUNNER_TEMP/inspection.patch"
+          git apply --check "$RUNNER_TEMP/inspection.patch"
+          git apply "$RUNNER_TEMP/inspection.patch"
+      - name: Aplicar correcoes experimentais
+        run: |
+          git apply --check experiments/proposed-fixes/android-HandsRuntime.kt.patch
+          git apply experiments/proposed-fixes/android-HandsRuntime.kt.patch
+          git apply experiments/proposed-fixes/android-HandsAgentDisplayTargetTest.kt.patch
+          git apply experiments/proposed-fixes/android-PlayInstallDispatchTest.kt.patch
+      - name: Preparar SDK Android
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "::notice::SDK directory is $SDK"
+          MGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$MGR" ]; then
+            echo "::notice::SDK manager is missing, fetching official Android command line tools"
+            mkdir -p "$RUNNER_TEMP/android-cmdline"
+            if ! curl -fsSL --retry 2 -o "$RUNNER_TEMP/android-tools.zip" https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip; then
+              echo "::error::Could not download Android command line tools from Google"; exit 1
+            fi
+            unzip -q "$RUNNER_TEMP/android-tools.zip" -d "$RUNNER_TEMP/android-cmdline"
+            MGR="$RUNNER_TEMP/android-cmdline/cmdline-tools/bin/sdkmanager"
+          fi
+          export ANDROID_HOME="$SDK" ANDROID_SDK_ROOT="$SDK"
+          if ! "$MGR" --sdk_root="$SDK" 'platforms;android-35' 'build-tools;35.0.0' > "$RUNNER_TEMP/sdk-install.log" 2>&1; then
+            tail -n 12 "$RUNNER_TEMP/sdk-install.log" | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+      - name: Compilar e testar
+        run: |
+          chmod +x gradlew
+          set +e
+          ./gradlew --no-daemon --max-workers=2 :hands-app:testDebugUnitTest --tests app.hermes.hands.PlayInstallDispatchTest --tests app.hermes.hands.HandsAgentDisplayTargetTest --tests app.hermes.hands.Android12DisplayDiscoveryTest :hands-app:assembleDebug > "$RUNNER_TEMP/gradle-build.log" 2>&1
+          result=$?
+          if [ "$result" -ne 0 ]; then
+            python3 -c 'import os,re,pathlib; s=pathlib.Path(os.environ["RUNNER_TEMP"],"gradle-build.log").read_text(errors="replace"); s=re.sub(r"\x1b\[[0-9;]*m","",s); lines=s.splitlines(); idx=[i for i,l in enumerate(lines) if re.search(r"FAILURE:|What went wrong:|Could not |failed|^e: |^\* |^Caused by:|Exception",l,re.I)]; chosen=sorted(set(j for i in idx[-10:] for j in range(i,min(i+4,len(lines))))); text="\n".join(lines[j] for j in chosen)[-7000:] or "\n".join(lines[-35:]); text=re.sub(r"https?://[^ ]+@", "https://[redacted]@",text); text=text.replace("%","%25").replace("\r","%0D").replace("\n","%0A"); print("::error::"+text)'
+            exit "$result"
+          fi
+      - name: Conferir APK gerado
+        run: test -s hands-app/build/outputs/apk/debug/hands-app-debug.apk && echo 'APK debug gerado; nao distribuido'
