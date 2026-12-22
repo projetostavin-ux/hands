@@ -43,6 +43,12 @@ for p in Path("app/build/outputs/androidTest-results").rglob("*.xml"):
     for failure in tree.findall(".//failure") + tree.findall(".//error"):
         text = (failure.get("message") or "") + " " + (failure.text or "")
         matched = False
+        diagnostic = re.search(r'DIAG_ONLY private=(true|false) secondary=(true|false) same_uid=(true|false) embedding_permission=(true|false) internal_permission=(true|false) allowed=(true|false)', text)
+        if diagnostic:
+            names = ['display_private', 'secondary_supported', 'uid_matches', 'embedding_permission', 'internal_permission', 'launch_allowed']
+            print('::error title=Hands12 policy diagnostic::' + ' '.join(f'{key}={value}' for key, value in zip(names, diagnostic.groups())))
+            found = matched = True
+            continue
         for needle, message in assertions:
             if needle in text:
                 print("::error title=Hands12 lab::" + message)
