@@ -37,7 +37,9 @@ if [[ "$JAVAC_STATUS" -ne 0 ]]; then
   elif [[ "$JAVAC_OUTPUT" == *"not public"* || "$JAVAC_OUTPUT" == *"has private access"* ]]; then JAVAC_DIAG=inaccessible_api
   elif [[ "$JAVAC_OUTPUT" == *"';' expected"* || "$JAVAC_OUTPUT" == *"illegal start"* || "$JAVAC_OUTPUT" == *"reached end"* ]]; then JAVAC_DIAG=syntax_error
   else JAVAC_DIAG=unclassified_compile_error; fi
-  echo "::error title=Javac diagnostic::$JAVAC_DIAG"
+  JAVAC_DETAIL="$(printf '%s\n' "$JAVAC_OUTPUT" | sed -n 's/^[[:space:]].*error:[[:space:]]*//p' | head -n 1 | tr -cd '[:alnum:] _.,():<>-')"
+  JAVAC_DETAIL="${JAVAC_DETAIL:0:180}"
+  echo "::error title=Javac diagnostic::$JAVAC_DIAG; $JAVAC_DETAIL"
   exit "$JAVAC_STATUS"
 fi
 phase=jar_d8
