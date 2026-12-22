@@ -1,0 +1,59 @@
+ ChoiceRow("This screen", state.target == "primary", { onTarget("primary") },
++                detail = "Agents use the screen you see.")
++            if (state.target in setOf("agent", "auto")) {
++                HorizontalDivider(color = CompanionColor.Line)
++                GroupBody(verticalSpacing = CompanionSpace.Sm) {
++                    Text(
++                        when {
++                            state.displayId > 0 -> "Agent screen ${state.displayId} is open"
++                            state.target == "auto" -> "Opens automatically when the phone is locked"
++                            else -> "No agent screen open"
++                        },
++                        style = CompanionType.Meta,
+                     )
++                    if (state.target == "agent") {
++                        ActionButton(
++                            if (state.displayId > 0) "Close agent screen" else "Open agent screen",
++                            if (state.displayId > 0) onDisarm else onStartScreen,
++                            Modifier.testTag("hands.agent.open"),
++                            if (state.displayId > 0) ActionKind.DANGER else ActionKind.SECONDARY,
++                            enabled = state.serving,
++                        )
++                    }
+                 }
+             }
+         }
+     }
+ 
+     GroupedSection("Control method") {
+-        ChoiceRow("Automatic", state.backend == "hybrid", { onBackend("hybrid") },
+-            detail = "Uses Accessibility on your screen and Shizuku for the separate screen.")
+-        HorizontalDivider(color = CompanionColor.Line)
+-        ChoiceRow("Shizuku", state.backend == "shizuku", { onBackend("shizuku") },
+-            detail = "Uses Shizuku for every action.")
+-        HorizontalDivider(color = CompanionColor.Line)
+-        ChoiceRow("Accessibility", state.backend == "accessibility", { onBackend("accessibility") },
+-            detail = "Uses Android Accessibility on your screen.")
+-        HorizontalDivider(color = CompanionColor.Line)
+-        PreferenceRow("Shizuku", summary = engine.message.takeUnless { it == ShizukuStatus().message },
+-            value = shizukuValue(engine),
+-            // Connected opens the Shizuku app; running but not allowed or not bound asks or connects; otherwise open or get it.
+-            onClick = if (engine.running && !(engine.permissionGranted && engine.bound)) onShizuku else onOpenShizuku,
+-            modifier = Modifier.testTag("hands.shizuku.status"))
+-        PreferenceRow("Floating preview", value = if (granted("overlay")) "Allowed" else "Allow", onClick = onOverlay)
+-        PreferenceRow("Notifications", value = if (granted("service_notifications")) "Allowed" else "Allow", onClick = onNotifications)
+-        Row(
+-            Modifier
+-                .fillMaxWidth()
+-                .heightIn(min = 64.dp)
+-                .padding(horizontal = LocalGroupRowInset.current, vertical = CompanionSpace.Md),
+-            verticalAlignment = Alignment.CenterVertically,
+-        ) {
+-            Text("Accessibility", style = CompanionType.RowTitle, modifier = Modifier.weight(1f))
+-            AccessibilitySwitch(granted("accessibility"), onAccessibilityToggle)
++        if (android12InspectionOnly) {
++            GroupBody {
++                Text("Remote control methods are unavailable in Android 12 inspection mode.", style = CompanionType.Secondary)
++            }
++        } else {
++            ChoiceRow("Automatic", state.backen
