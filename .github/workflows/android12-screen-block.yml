@@ -43,16 +43,29 @@ jobs:
         shell: bash
         run: |
           set +e
-          ./gradlew --no-daemon --stacktrace :hands-app:testDebugUnitTest --tests app.hermes.hands.Android12ControlPolicyTest --tests app.hermes.hands.Android12RuntimeBlockTest :hands-app:assembleDebug > "$RUNNER_TEMP/gradle-validation.log" 2>&1
+          ./gradlew --no-daemon --console=plain --stacktrace :hands-app:testDebugUnitTest --tests app.hermes.hands.Android12ControlPolicyTest --tests app.hermes.hands.Android12RuntimeBlockTest :hands-app:assembleDebug > "$RUNNER_TEMP/gradle-validation.log" 2>&1
           result=$?
           set -e
           if [ "$result" -ne 0 ]; then
             python3 - "$RUNNER_TEMP/gradle-validation.log" <<'PY'
-          import pathlib, sys
+          import pathlib, re, sys
           lines = pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()
-          tail = "\n".join(lines[-45:])[-6000:]
-          tail = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-          print("::error title=Gradle validation failure::" + tail)
+          patterns = (
+              re.compile(r"^\s*e: .+\.(?:kt|kts):\d+:\d+:"),
+              re.compile(r"^.*\.(?:java|kt):\d+(?::\d+)?:\s*error:", re.I),
+              re.compile(r"^(?:FAILURE:|What went wrong:|Execution failed for task|> Task .* FAILED|BUILD FAILED|There were failing tests|Could not resolve|Could not find|Minimum supported|Unsupported class file)", re.I),
+          )
+          selected = []
+          for line in lines:
+              text = line.strip()
+              if text and any(p.search(line) for p in patterns) and text not in selected:
+                  selected.append(text)
+          if not selected:
+              selected = ["Gradle exited nonzero; no recognized compiler/test diagnostic was emitted.",
+                          "See the failed step in this run for details."]
+          message = "\n".join(selected[:40])[:5000]
+          message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print("::error title=Gradle validation failure::" + message)
           PY
             exit "$result"
           fi
