@@ -42,6 +42,15 @@ jobs:
           CLOUDFLARED_SRC="$RUNNER_TEMP/cloudflared-src" ./cloudflared/build.sh
           test -s app/src/main/jniLibs/x86_64/libtsbridge.so
           test -s app/src/main/jniLibs/x86_64/libcloudflared.so
+      - name: Check out fixed diagnostic source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: projetostavin-ux/hands
+          ref: b9eef4b1cb702334d020ab698ced912ac8657f95
+          path: .parking-ci
+          persist-credentials: false
+      - name: Instrument parking with safe markers
+        run: python3 .parking-ci/tools/ci/parking-instrument.py
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
       - name: Build debug APK on runner
@@ -81,7 +90,7 @@ jobs:
                    and isinstance(n.args[0].value, str)}
           assert len(names) >= 25
           safe_codes = {'USER_TAKEOVER', 'USER_STOPPED', 'CONTROL_CHANGED', 'APP_PARKED',
-                        'BUSY', 'NOT_FOUND', 'NO_CHANGE', 'TIMEOUT', 'OK', 'None'}
+                        'BUSY', 'NOT_FOUND', 'NO_CHANGE', 'TIMEOUT', 'OK', 'None', 'HANDOFF_DENIED', 'HANDOFF_NO_TASK', 'NO_SCREEN', 'INVALID_ARGS', 'PROTECTED_APP'}
           checks = []
           for s in lines:
               m = re.fullmatch(r'(PASS|FAIL) (.*?)(?: :: (.*))?', s)
@@ -89,7 +98,7 @@ jobs:
                   continue
               status, name, detail = m.group(1), m.group(2), m.group(3) or ''
               suffix = ''
-              code = re.match(r'^(USER_TAKEOVER|USER_STOPPED|CONTROL_CHANGED|APP_PARKED|BUSY|NOT_FOUND|NO_CHANGE|TIMEOUT|OK|None)\b', detail)
+              code = re.match(r'^(HANDOFF_DENIED|HANDOFF_NO_TASK|NO_SCREEN|INVALID_ARGS|PROTECTED_APP|USER_TAKEOVER|USER_STOPPED|CONTROL_CHANGED|APP_PARKED|BUSY|NOT_FOUND|NO_CHANGE|TIMEOUT|OK|None)\b', detail)
               if status == 'FAIL' and code and code.group(1) in safe_codes:
                   suffix += ' code=' + code.group(1)
               duration = re.search(r' after (\d{1,3}\.\d)s(?:\s|$)', detail)
@@ -106,6 +115,12 @@ jobs:
           exceptions = sorted({m.group(1) for s in lines for m in [re.match(r'^(?:[a-zA-Z_.]+\.)?(TimeoutExpired|TimeoutError|CalledProcessError|AssertionError|HTTPError|URLError|OSError)(?::|$)', s)] if m and m.group(1) in exception_types})
           if exceptions:
               print('::notice title=AVS exception type::' + ' | '.join(exceptions), flush=True)
+          # Retrieve only fixed diagnostic markers, never raw logcat lines.
+          allowed_markers = {'P_LANDED_YES', 'U_HIDDEN_UNKNOWN', 'P_FOREGROUND_YES', 'U_FRONT_OK', 'U_NOT_ACTIVE_OR_UNKNOWN', 'P_PROTECTED', 'P_LANDED_NO', 'U_HIDDEN_ABSENT', 'U_MOVE_RPC_FAILED', 'U_TASK_ABSENT', 'U_SLOT_ABSENT', 'P_MOVE_RPC_OK', 'U_MOVE_RPC_OK', 'P_TASK_FOUND', 'U_MOVE_UNCONFIRMED', 'U_FRONT_FAILED', 'P_LANDED_UNKNOWN', 'P_SOURCE_UNKNOWN', 'U_DISPLAY_ABSENT', 'P_FOREGROUND_NO', 'P_MOVE_RPC_FAILED', 'P_ENTER', 'P_DISPLAY_FAILED', 'U_ALREADY_ACTIVE', 'P_DISPLAY_READY', 'P_TASK_ABSENT', 'U_ENTER'}
+          trace = subprocess.run(['adb', 'logcat', '-d', '-v', 'raw', '-s', 'AVSDiag:I', '*:S'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+          marker_lines = [s.strip() for s in trace.stdout.splitlines() if s.strip() in allowed_markers]
+          print('::notice title=Parking trace::' + (' > '.join(marker_lines[:80]) if marker_lines else 'no markers captured'), flush=True)
+          print('::notice title=Parking trace status::exit=' + str(trace.returncode) + ' count=' + str(len(marker_lines)), flush=True)
           for s in lines:
               if s.startswith('SUMMARY '):
                   print('::notice title=AVS summary::' + ('all passed' if s.startswith('SUMMARY all passed') else 'failed'), flush=True)
