@@ -55,3 +55,10 @@ jobs:
           fi
       - name: Conferir APK gerado
         run: test -s hands-app/build/outputs/apk/debug/hands-app-debug.apk && echo 'APK debug gerado; nao distribuido'
+      - name: Guardar APK por um dia
+        uses: actions/upload-artifact@v4
+        with:
+          name: hands-debug-experimental
+          path: hands-app/build/outputs/apk/debug/hands-app-debug.apk
+          if-no-files-found: error
+          retention-days: 1
