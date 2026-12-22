@@ -34,3 +34,16 @@ dependencies { testImplementation "junit:junit:4.13.2" }
 test { useJUnit(); testLogging { events "passed", "failed", "skipped" } }
 EOF
 agent-vscreen/gradlew --no-daemon -p $H test
+python3 - $H/build/test-results/test <<PY
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+files = list(Path(sys.argv[1]).glob("TEST-*.xml"))
+if not files: raise SystemExit("missing JUnit XML results")
+suites = [ET.parse(path).getroot() for path in files]
+tests = sum(int(suite.attrib.get("tests", 0)) for suite in suites)
+failures = sum(int(suite.attrib.get("failures", 0)) for suite in suites)
+errors = sum(int(suite.attrib.get("errors", 0)) for suite in suites)
+print(f"SurfaceLifecycleTest JUnit summary: tests={tests}, failures={failures}, errors={errors}")
+if tests != 3 or failures or errors: raise SystemExit("expected exactly 3 passing SurfaceLifecycleTest methods")
+PY
