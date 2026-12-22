@@ -1,0 +1,225 @@
+diff --git a/.github/workflows/android12-screen-block.yml b/.github/workflows/android12-screen-block.yml
+new file mode 100644
+index 0000000..624d274
+--- /dev/null
++++ b/.github/workflows/android12-screen-block.yml
+@@ -0,0 +1,30 @@
++name: Android 12 control block
++on:
++  push:
++    branches: [exp/android12-screen-block]
++    paths:
++      - 'hands-app/src/main/**'
++      - 'hands-app/src/test/**'
++      - '.github/workflows/android12-screen-block.yml'
++      - 'build.gradle.kts'
++      - 'settings.gradle.kts'
++      - 'gradle/**'
++  workflow_dispatch:
++permissions:
++  contents: read
++jobs:
++  test-and-build:
++    runs-on: ubuntu-latest
++    timeout-minutes: 30
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-java@v4
++        with:
++          distribution: temurin
++          java-version: '17'
++          cache: gradle
++      - uses: android-actions/setup-android@v3
++      - name: Install Android SDK packages
++        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
++      - name: Unit tests and debug APK build
++        run: ./gradlew --no-daemon --stacktrace :hands-app:testDebugUnitTest :hands-app:assembleDebug
+diff --git a/hands-app/src/main/java/app/hermes/hands/Android12ControlPolicy.kt b/hands-app/src/main/java/app/hermes/hands/Android12ControlPolicy.kt
+new file mode 100644
+index 0000000..7ad6624
+--- /dev/null
++++ b/hands-app/src/main/java/app/hermes/hands/Android12ControlPolicy.kt
+@@ -0,0 +1,23 @@
++package app.hermes.hands
++
++/** Conservative runtime boundary: Android 12 gets status and explicit shutdown only. */
++internal object Android12ControlPolicy {
++    const val BLOCK_CODE = "android12_control_disabled"
++    const val BLOCK_MESSAGE = "Remote control and screen operations are disabled on Android 12 in this experimental build."
++
++    private val SAFE_REMOTE_ACTIONS = setOf(
++        "device.status",
++        "device.agent_screen.status",
++        "device.client.revoke_self",
++        "device.disarm",
++        "device.agent_screen.stop",
++    )
++
++    fun isAndroid12(sdk: Int): Boolean = sdk == 31 || sdk == 32
++
++    /** A non-null reason means the command must be rejected before dispatch or side effects. */
++    fun remoteBlockReason(sdk: Int, action: String): String? =
++        if (isAndroid12(sdk) && action !in SAFE_REMOTE_ACTIONS) BLOCK_CODE else null
++
++    fun blocksScreenOperations(sdk: Int): Boolean = isAndroid12(sdk)
++}
+diff --git a/hands-app/src/main/java/app/hermes/hands/HandsRuntime.kt b/hands-app/src/main/java/app/hermes/hands/HandsRuntime.kt
+index 9294598..94630fb 100644
+--- a/hands-app/src/main/java/app/hermes/hands/HandsRuntime.kt
++++ b/hands-app/src/main/java/app/hermes/hands/HandsRuntime.kt
+@@ -2,6 +2,7 @@ package app.hermes.hands
+ 
+ import android.app.KeyguardManager
+ import android.content.Context
++import android.os.Build
+ import android.os.SystemClock
+ import android.util.Base64
+ import app.hermes.companion.device.*
+@@ -471,6 +472,7 @@ class HandsRuntime(
+     private fun accessibilityReady() = AccessibilityReadiness.allows(CompanionAccessibilityService.bound,
+         CompanionAccessibilityService.explicitlyOff(context), CompanionAccessibilityService.listed(context))
+     private fun screenReady(): Boolean {
++        if (Android12ControlPolicy.blocksScreenOperations(Build.VERSION.SDK_INT)) return false
+         val st = state.value
+         val engine = shizuku.status.value
+         val privileged = engine.bound && engine.permissionGranted && engine.running
+@@ -483,6 +485,9 @@ class HandsRuntime(
+ 
+     /** Local preview uses the same approved session; it never acquires a remote controller lease. */
+     fun openPreview(): Int {
++        check(!Android12ControlPolicy.blocksScreenOperations(Build.VERSION.SDK_INT)) {
++            Android12ControlPolicy.BLOCK_CODE
++        }
+         check(state.value.serving && (state.value.target == "agent" || state.value.target == "auto")) { "Start the service and select the agent screen first." }
+         check(state.value.backend != "accessibility") { "Choose Automatic control or Shizuku to use the separate agent screen." }
+         val epoch = lease.currentEpoch()
+@@ -801,6 +806,9 @@ class HandsRuntime(
+             else disarm()
+             return status()
+         }
++        Android12ControlPolicy.remoteBlockReason(Build.VERSION.SDK_INT, action)?.let { reason ->
++            return error(reason, Android12ControlPolicy.BLOCK_MESSAGE)
++        }
+         val holdStatusOrStop = action == "device.display.keep_awake" &&
+             (args.optString("action", "status") == "status" ||
+                 (args.optString("action") == "set" && args.opt("enabled") == false))
+@@ -1087,6 +1095,9 @@ class HandsRuntime(
+     }
+ 
+     internal fun capturePrivateTarget(pkg: String, ref: String, snapshotId: String): PrivateFieldTarget {
++        check(!Android12ControlPolicy.blocksScreenOperations(Build.VERSION.SDK_INT)) {
++            Android12ControlPolicy.BLOCK_CODE
++        }
+         check(!DeviceLanePolicy.isProtected(pkg, state.value.protectedPackages + context.packageName)) { "protected_package" }
+         val st = state.value
+         val display = if (st.target == "agent") st.displayId.takeIf { it > 0 } ?: error("agent_screen_unavailable") else 0
+@@ -1115,6 +1126,9 @@ class HandsRuntime(
+     }
+ 
+     private fun screenCommand(action: String, args: JSONObject, checkAllowed: () -> Unit): JSONObject {
++        if (Android12ControlPolicy.blocksScreenOperations(Build.VERSION.SDK_INT)) {
++            return error(Android12ControlPolicy.BLOCK_CODE, Android12ControlPolicy.BLOCK_MESSAGE)
++        }
+         if (action in HandsUiMacros.ACTIONS) {
+             checkAllowed()
+             val macroResult = HandsUiMacros.execute(
+diff --git a/hands-app/src/test/java/app/hermes/hands/Android12ControlPolicyTest.kt b/hands-app/src/test/java/app/hermes/hands/Android12ControlPolicyTest.kt
+new file mode 100644
+index 0000000..2f96757
+--- /dev/null
++++ b/hands-app/src/test/java/app/hermes/hands/Android12ControlPolicyTest.kt
+@@ -0,0 +1,27 @@
++package app.hermes.hands
++
++import org.junit.Assert.*
++import org.junit.Test
++
++class Android12ControlPolicyTest {
++    @Test fun Android12BlocksAllButStatusRevocationAndExplicitStop() {
++        val safe = setOf("device.status", "device.agent_screen.status", "device.client.revoke_self",
++            "device.disarm", "device.agent_screen.stop")
++        safe.forEach { assertNull("$it must remain usable for observability/teardown",
++            Android12ControlPolicy.remoteBlockReason(31, it)) }
++        listOf("device.arm", "device.snapshot", "device.screenshot", "device.click", "device.type",
++            "device.open_app", "device.display.move_task", "device.stream.start", "device.agent_screen.start",
++            "device.secure_entry", "device.permissions", "unknown.action").forEach {
++            assertEquals(it, Android12ControlPolicy.BLOCK_CODE, Android12ControlPolicy.remoteBlockReason(31, it))
++            assertEquals(it, Android12ControlPolicy.BLOCK_CODE, Android12ControlPolicy.remoteBlockReason(32, it))
++        }
++    }
++
++    @Test fun screenOperationsFailClosedForApi31And32Only() {
++        assertTrue(Android12ControlPolicy.blocksScreenOperations(31))
++        assertTrue(Android12ControlPolicy.blocksScreenOperations(32))
++        assertFalse(Android12ControlPolicy.blocksScreenOperations(30))
++        assertFalse(Android12ControlPolicy.blocksScreenOperations(33))
++        assertFalse(Android12ControlPolicy.blocksScreenOperations(34))
++    }
++}
+diff --git a/hands-app/src/test/java/app/hermes/hands/Android12RuntimeBlockTest.kt b/hands-app/src/test/java/app/hermes/hands/Android12RuntimeBlockTest.kt
+new file mode 100644
+index 0000000..d677986
+--- /dev/null
++++ b/hands-app/src/test/java/app/hermes/hands/Android12RuntimeBlockTest.kt
+@@ -0,0 +1,61 @@
++package app.hermes.hands
++
++import android.app.Application
++import android.content.Context
++import app.hermes.hands.engine.ShizukuController
++import org.json.JSONObject
++import org.junit.After
++import org.junit.Assert.*
++import org.junit.Before
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++
++/** Exercises the real HandsRuntime dispatcher on API 31; no Activity or device is started. */
++@RunWith(RobolectricTestRunner::class)
++@Config(application = Application::class, sdk = [31], instrumentedPackages = ["app.hermes.hands"],
++    shadows = [ClientRegistryTest.RecordingTokens::class])
++class Android12RuntimeBlockTest {
++    private lateinit var runtime: HandsRuntime
++    private lateinit var shizuku: ShizukuController
++    private val client = ClientTokens.Client("android12-test-client", "test")
++
++    @Before fun setUp() {
++        ClientRegistryTest.RecordingTokens.reset()
++        ClientRegistryTest.RecordingTokens.live += client.id
++        val context = RuntimeEnvironment.getApplication()
++        context.getSharedPreferences("hands.settings", Context.MODE_PRIVATE).edit().clear().commit()
++        shizuku = ShizukuController(context)
++        runtime = HandsRuntime(context, shizuku)
++    }
++
++    @After fun tearDown() {
++        runtime.disarm()
++        shizuku.close()
++        ClientRegistryTest.RecordingTokens.reset()
++    }
++
++    private fun command(action: String) = runtime.command(client,
++        JSONObject().put("action", action).put("controller_id", "test-controller"))
++
++    @Test fun dispatcherBlocksLaunchInputCaptureFocusAndAutomationBeforeDispatch() {
++        val actions = listOf("device.arm", "device.snapshot", "device.screenshot", "device.click",
++            "device.touch", "device.type", "device.press", "device.open_app", "device.display.move_task",
++            "device.stream.start", "device.agent_screen.start", "device.secure_entry", "device.camera.ocr")
++        actions.forEach { action ->
++            val reply = command(action)
++            assertFalse("$action was not rejected: $reply", reply.optBoolean("ok"))
++            assertTrue("$action missing fail-closed code: $reply",
++                reply.toString().contains(Android12ControlPolicy.BLOCK_CODE))
++        }
++    }
++
++    @Test fun statusIsReadableAndPreviewRefusesBeforeServiceOrDisplayWork() {
++        assertTrue(command("device.status").optBoolean("ok"))
++        val failure = runCatching { runtime.openPreview() }.exceptionOrNull()
++        assertNotNull("preview must fail closed", failure)
++        assertEquals(Android12ControlPolicy.BLOCK_CODE, failure?.message)
++    }
++}
