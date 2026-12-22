@@ -82,7 +82,7 @@ jobs:
           assert len(names) >= 25
           safe_codes = {'USER_TAKEOVER', 'USER_STOPPED', 'CONTROL_CHANGED', 'APP_PARKED',
                         'BUSY', 'NOT_FOUND', 'NO_CHANGE', 'TIMEOUT', 'OK', 'None'}
-          count = 0
+          checks = []
           for s in lines:
               m = re.fullmatch(r'(PASS|FAIL) (.*?)(?: :: (.*))?', s)
               if not m or m.group(2) not in names:
@@ -95,9 +95,17 @@ jobs:
               duration = re.search(r' after (\d{1,3}\.\d)s(?:\s|$)', detail)
               if status == 'FAIL' and duration:
                   suffix += ' duration_s=' + duration.group(1)
-              print('::notice title=AVS check::' + status + ' ' + name + suffix, flush=True)
-              count += 1
-          print('::notice title=AVS report::named checks reported=' + str(count), flush=True)
+              checks.append((status, name + suffix))
+          failures = [name for status, name in checks if status == 'FAIL']
+          passed = [name for status, name in checks if status == 'PASS']
+          # GitHub limits each step to ten notices: aggregate instead of emitting one per check.
+          print('::notice title=AVS failures::' + (' | '.join(failures) if failures else 'none reported'), flush=True)
+          print('::notice title=AVS passes::' + (' | '.join(passed) if passed else 'none reported'), flush=True)
+          print('::notice title=AVS report::named=' + str(len(checks)) + ' failed=' + str(len(failures)) + ' exit=' + str(p.returncode), flush=True)
+          exception_types = {'TimeoutExpired', 'TimeoutError', 'CalledProcessError', 'AssertionError', 'HTTPError', 'URLError', 'OSError'}
+          exceptions = sorted({m.group(1) for s in lines for m in [re.match(r'^(?:[a-zA-Z_.]+\.)?(TimeoutExpired|TimeoutError|CalledProcessError|AssertionError|HTTPError|URLError|OSError)(?::|$)', s)] if m and m.group(1) in exception_types})
+          if exceptions:
+              print('::notice title=AVS exception type::' + ' | '.join(exceptions), flush=True)
           for s in lines:
               if s.startswith('SUMMARY '):
                   print('::notice title=AVS summary::' + ('all passed' if s.startswith('SUMMARY all passed') else 'failed'), flush=True)
