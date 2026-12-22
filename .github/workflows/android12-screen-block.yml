@@ -76,8 +76,11 @@ jobs:
                       if isinstance(detail, list):
                           detail = detail[0] if detail else "no failure message"
                       detail = " ".join(str(detail).split())[:600]
+                      trace = (failure.text or "").splitlines()
+                      frames = [line.strip() for line in trace if re.search(r"\bat (?:app\.hermes\.(?:hands|companion)\.)", line)]
+                      frame_text = " | " + " <- ".join(frames[:3]) if frames else ""
                       name = case.get("classname", "?") + "." + case.get("name", "?")
-                      selected.append("FAILED test " + name + ": " + failure.tag + ": " + detail)
+                      selected.append("FAILED test " + name + ": " + failure.tag + ": " + detail + frame_text)
           if not selected:
               selected = ["Gradle exited nonzero; no recognized compiler/test diagnostic was emitted.",
                           "See the failed step in this run for details."]
