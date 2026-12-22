@@ -1,0 +1,16 @@
+--- /dev/null
++++ b/hands-app/src/test/java/app/hermes/hands/HandsAgentDisplayTargetTest.kt
+@@ -0,0 +1,13 @@
++package app.hermes.hands
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertThrows
++import org.junit.Test
++
++class HandsAgentDisplayTargetTest {
++    @Test fun secondaryInstallNeverFallsBackToPhysicalDisplay() {
++        assertEquals(12, agentInstallDisplayId(12))
++        assertThrows(IllegalStateException::class.java) { agentInstallDisplayId(0) }
++        assertThrows(IllegalStateException::class.java) { agentInstallDisplayId(-1) }
++    }
++}

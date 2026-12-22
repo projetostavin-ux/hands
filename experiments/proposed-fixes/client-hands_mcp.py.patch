@@ -1,0 +1,22 @@
+--- a/hands-mcp/hands_mcp.py
++++ b/hands-mcp/hands_mcp.py
+@@ -994,8 +994,17 @@
+     elif camera_photo and result.get("ok") is True:
+         capture = result.get("result", {})
+         data = capture.get("jpg_b64")
+-        if isinstance(data, str) and data:
+-            content.append({"type": "image", "data": data, "mimeType": capture.get("mime", "image/jpeg")})
++        if data is not None:
++            try:
++                if (not isinstance(data, str) or not data or len(data) > ((MAX_IMAGE_BYTES + 2) // 3) * 4
++                        or capture.get("mime", "image/jpeg") != "image/jpeg"):
++                    raise ValueError()
++                jpeg = base64.b64decode(data, validate=True)
++                if len(jpeg) > MAX_IMAGE_BYTES or not jpeg.startswith(b"\xff\xd8\xff"):
++                    raise ValueError()
++            except (ValueError, binascii.Error):
++                return tool_result(BridgeError("invalid_camera_photo", "Hands returned an invalid JPEG photo").envelope())
++            content.append({"type": "image", "data": data, "mimeType": "image/jpeg"})
+             result = {**result, "result": {key: value for key, value in capture.items() if key != "jpg_b64"}}
+     content.insert(0, {"type": "text", "text": json.dumps(result, ensure_ascii=False, separators=(",", ":"))})
+     return {"content": content, "structuredContent": result, "isError": result.get("ok") is not True}

@@ -1,0 +1,25 @@
+--- a/hands-app/src/main/java/app/hermes/hands/HandsRuntime.kt
++++ b/hands-app/src/main/java/app/hermes/hands/HandsRuntime.kt
+@@ -57,6 +57,12 @@
+ }
+ 
+ /** Agent-neutral policy/executor. No Hermes profile, model or gateway dependency. */
++/** Fail closed for an explicitly requested agent display; 0 means the physical/operator display. */
++internal fun agentInstallDisplayId(displayId: Int): Int {
++    check(displayId > 0) { "agent_screen_unavailable" }
++    return displayId
++}
++
+ class HandsRuntime(
+     private val context: Context,
+     val shizuku: ShizukuController,
+@@ -1655,7 +1661,8 @@
+                     .put("deny_packages", JSONArray(packageDenyRules()))
+                 val st = state.value
+                 val disp = when (st.target) {
+-                    "agent" -> st.displayId.takeIf { it > 0 } ?: 0
++                    // Never silently move an explicitly secondary-screen install to the operator's display.
++                    "agent" -> agentInstallDisplayId(st.displayId)
+                     "auto" -> if (st.displayId > 0 && (isLocked() || !isScreenOn() || !accessibilityReady())) st.displayId else 0
+                     else -> 0
+                 }

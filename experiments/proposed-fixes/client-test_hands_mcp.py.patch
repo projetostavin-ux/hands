@@ -1,0 +1,17 @@
+--- a/hands-mcp/tests/test_hands_mcp.py
++++ b/hands-mcp/tests/test_hands_mcp.py
+@@ -84,6 +84,14 @@
+         self.thread.join(timeout=2)
+ 
+ 
++class CameraPhotoOutputTests(unittest.TestCase):
++    def test_malformed_camera_photo_is_rejected_instead_of_emitted_as_image(self):
++        result = hands.tool_result({"ok": True, "result": {"jpg_b64": "not-base64"}}, camera_photo=True)
++        self.assertTrue(result["isError"])
++        self.assertEqual(result["structuredContent"]["error"]["code"], "invalid_camera_photo")
++        self.assertEqual([part["type"] for part in result["content"]], ["text"])
++
++
+ class TransportTests(unittest.TestCase):
+     def setUp(self):
+         self.phone = Phone()
