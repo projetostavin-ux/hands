@@ -37,4 +37,4 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -accel on
           disable-animations: true
-          script: cd experiments/android12-emulator-lab && ANDROID_SERIAL=emulator-5554 bash run-api31-emulator-test.sh
+          script: cd experiments/android12-emulator-lab && bash run-ci-diagnostic.sh
