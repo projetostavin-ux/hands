@@ -1,0 +1,61 @@
+diff --git a/hands-app/src/main/java/app/hermes/hands/HandsRuntime.kt b/hands-app/src/main/java/app/hermes/hands/HandsRuntime.kt
+index 9294598..a35670e 100644
+--- a/hands-app/src/main/java/app/hermes/hands/HandsRuntime.kt
++++ b/hands-app/src/main/java/app/hermes/hands/HandsRuntime.kt
+@@ -2,6 +2,7 @@ package app.hermes.hands
+ 
+ import android.app.KeyguardManager
+ import android.content.Context
++import android.os.Build
+ import android.os.SystemClock
+ import android.util.Base64
+ import app.hermes.companion.device.*
+@@ -75,6 +76,7 @@ class HandsRuntime(
+     }
+     internal var sourceResolver: AppSourceResolver = AppSourceResolver()
+     private val preferences = context.getSharedPreferences("hands.settings", Context.MODE_PRIVATE)
++    private val android12DisplayDiscovery = Android12DisplayDiscovery(context)
+     private val _remoteAccess = MutableStateFlow(RemoteAccessState(
+         autoStart = preferences.getBoolean("remote_enabled", true),
+     ))
+@@ -90,6 +92,14 @@ class HandsRuntime(
+         protectedPackages = preferences.getStringSet("protected", emptySet()).orEmpty().toSet(),
+     ))
+     val state: StateFlow<HandsState> = _state
++    /** Read-only public metadata for displays visible to this app; no display is classified or selectable. */
++    fun discoverAndroid12Displays(): Android12DisplayInventory = android12DisplayDiscovery.discover()
++
++    internal fun screenOperationBlockReason(): String? = Android12DisplayPolicy.screenOperationBlockReason(Build.VERSION.SDK_INT)
++    internal fun requireScreenOperationsSupported() {
++        val reason = screenOperationBlockReason()
++        check(reason == null) { reason ?: "screen_operation_unavailable" }
++    }
+     internal val lease = ControlLease(SystemClock::elapsedRealtime)
+     private val commands = ReentrantLock()
+     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+@@ -471,6 +481,7 @@ class HandsRuntime(
+     private fun accessibilityReady() = AccessibilityReadiness.allows(CompanionAccessibilityService.bound,
+         CompanionAccessibilityService.explicitlyOff(context), CompanionAccessibilityService.listed(context))
+     private fun screenReady(): Boolean {
++        if (screenOperationBlockReason() != null) return false
+         val st = state.value
+         val engine = shizuku.status.value
+         val privileged = engine.bound && engine.permissionGranted && engine.running
+@@ -483,6 +494,7 @@ class HandsRuntime(
+ 
+     /** Local preview uses the same approved session; it never acquires a remote controller lease. */
+     fun openPreview(): Int {
++        requireScreenOperationsSupported()
+         check(state.value.serving && (state.value.target == "agent" || state.value.target == "auto")) { "Start the service and select the agent screen first." }
+         check(state.value.backend != "accessibility") { "Choose Automatic control or Shizuku to use the separate agent screen." }
+         val epoch = lease.currentEpoch()
+@@ -801,6 +813,9 @@ class HandsRuntime(
+             else disarm()
+             return status()
+         }
++        Android12DisplayPolicy.remoteOperationBlockReason(Build.VERSION.SDK_INT, action)?.let { reason ->
++            return error(reason, "Remote operations are disabled on Android 12; only status and stop actions are allowed")
++        }
+         val holdStatusOrStop = action == "device.display.keep_awake" &&
+             (args.optString("action", "status") == "status" ||
+                 (args.optString("action") == "set" && arg
