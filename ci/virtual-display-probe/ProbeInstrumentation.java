@@ -11,6 +11,9 @@ import android.view.Display;
 
 /** Inert API probe: creates virtual displays only; never launches or moves a task. */
 public final class ProbeInstrumentation extends Instrumentation {
+    // API 31 hidden SDK constant value; passed to the public API as a bit only.
+    private static final int FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 << 8;
+
     @Override
     public void onStart() {
         super.onStart();
@@ -32,7 +35,7 @@ public final class ProbeInstrumentation extends Instrumentation {
         int displayId = -1;
         VirtualDisplay display = null;
         int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
-                | DisplayManager.VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL;
+                | FLAG_DESTROY_CONTENT_ON_REMOVAL;
 
         try {
             display = manager.createVirtualDisplay("inert-vd-probe", 320, 240, 160, null, flags);
@@ -44,7 +47,7 @@ public final class ProbeInstrumentation extends Instrumentation {
                     secondaryId = displayId > Display.DEFAULT_DISPLAY;
                     int observed = d.getFlags();
                     ownContent = (observed & DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY) != 0;
-                    destroyOnRemoval = (observed & DisplayManager.VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL) != 0;
+                    destroyOnRemoval = (observed & FLAG_DESTROY_CONTENT_ON_REMOVAL) != 0;
                 }
                 nullSurface = display.getSurface() == null;
             }
