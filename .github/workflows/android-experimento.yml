@@ -46,6 +46,12 @@ jobs:
       - name: Compilar e testar
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --max-workers=2 :hands-app:testDebugUnitTest --tests app.hermes.hands.PlayInstallDispatchTest --tests app.hermes.hands.HandsAgentDisplayTargetTest :hands-app:assembleDebug
+          set +e
+          ./gradlew --no-daemon --max-workers=2 :hands-app:testDebugUnitTest --tests app.hermes.hands.PlayInstallDispatchTest --tests app.hermes.hands.HandsAgentDisplayTargetTest :hands-app:assembleDebug > "$RUNNER_TEMP/gradle-build.log" 2>&1
+          result=$?
+          if [ "$result" -ne 0 ]; then
+            python3 -c 'import os,re,pathlib; s=pathlib.Path(os.environ["RUNNER_TEMP"],"gradle-build.log").read_text(errors="replace"); s=re.sub(r"\x1b\[[0-9;]*m","",s); lines=s.splitlines(); idx=[i for i,l in enumerate(lines) if re.search(r"FAILURE:|What went wrong:|Could not |failed|^e: |^\* |^Caused by:|Exception",l,re.I)]; chosen=sorted(set(j for i in idx[-10:] for j in range(i,min(i+4,len(lines))))); text="\n".join(lines[j] for j in chosen)[-7000:] or "\n".join(lines[-35:]); text=re.sub(r"https?://[^ ]+@", "https://[redacted]@",text); text=text.replace("%","%25").replace("\r","%0D").replace("\n","%0A"); print("::error::"+text)'
+            exit "$result"
+          fi
       - name: Conferir APK gerado
         run: test -s hands-app/build/outputs/apk/debug/hands-app-debug.apk && echo 'APK debug gerado; nao distribuido'
