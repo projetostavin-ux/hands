@@ -1,0 +1,15 @@
+id12DisplayPolicy.allowsRemoteAction(sdk, action))
++                assertNull(Android12DisplayPolicy.remoteOperationBlockReason(sdk, action))
++            }
++        }
++    }
++
++    @Test
++    fun screenOperationsAreBlockedOnlyOnAndroid12() {
++        assertEquals(Android12DisplayPolicy.REMOTE_BLOCK_REASON, Android12DisplayPolicy.screenOperationBlockReason(31))
++        assertEquals(Android12DisplayPolicy.REMOTE_BLOCK_REASON, Android12DisplayPolicy.screenOperationBlockReason(32))
++        listOf(30, 33, 34, 35).forEach { sdk ->
++            assertNull(Android12DisplayPolicy.screenOperationBlockReason(sdk))
++        }
++    }
++}
