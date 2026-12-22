@@ -18,6 +18,11 @@ jobs:
           repository: kilolonion/agent-vscreen
           ref: 45bfbe71529a73ba06dceba738d1e74110919b45
           persist-credentials: false
+      - name: Require KVM
+        run: |
+          test -c /dev/kvm || { echo 'KVM unavailable'; exit 1; }
+          sudo chmod a+rw /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
       - name: Set up Java
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         with:
@@ -51,17 +56,18 @@ jobs:
           curl -fsSL --retry 2 https://github.com/RikkaApps/Shizuku/releases/download/v13.6.0/shizuku-v13.6.0.r1086.2650830c-release.apk -o test-apks/shizuku.apk
           echo '6e273ab0e991c4e79bc8b1bbb9b9dd739ccac1a8712a541a214078886b7b790f  test-apks/shizuku.apk' | sha256sum -c -
           cp "$AVS_BUILD_DIR/app/outputs/apk/debug/app-debug.apk" test-apks/app-debug.apk
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          test -r /dev/kvm && test -w /dev/kvm
       - name: Prepare filtered test harness
         shell: bash
         run: |
           cat > .github-ci-safe-test.py <<'PY'
           import subprocess, sys
+          from pathlib import Path
+          test = Path('tools/android-smoke/agent_e2e.py')
+          original = test.read_text()
+          weak = 'after is None or after != "com.android.settings" or before == "com.android.settings"'
+          assert original.count(weak) == 1
+          test.write_text(original.replace(weak, 'before is not None and after is not None and after == before'))
+          print('Main-display check requires a readable, unchanged foreground package; no visual comparison.', flush=True)
           subprocess.run(['adb', 'shell', 'settings', 'put', 'global', 'verifier_verify_adb_installs', '0'], check=True)
           subprocess.run(['adb', 'shell', 'settings', 'put', 'global', 'package_verifier_enable', '0'], check=True)
           subprocess.run(['adb', 'shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1'], check=True)
@@ -71,10 +77,11 @@ jobs:
           for name in names:
               found = [s for s in lines if s.startswith('PASS ' + name + ' ::') or s == 'PASS ' + name or s.startswith('FAIL ' + name + ' ::') or s == 'FAIL ' + name]
               if found:
-                  print(('PASS ' if found[-1].startswith('PASS ') else 'FAIL ') + name, flush=True)
+                  result = 'PASS' if found[-1].startswith('PASS ') else 'FAIL'
+                  print('::notice title=AVS check::' + result + ' ' + name, flush=True)
           for s in lines:
               if s.startswith('SUMMARY '):
-                  print('SUMMARY ' + ('all passed' if s.startswith('SUMMARY all passed') else 'failed'), flush=True)
+                  print('::notice title=AVS summary::' + ('all passed' if s.startswith('SUMMARY all passed') else 'failed'), flush=True)
           if not any(s.startswith(('PASS ', 'FAIL ')) for s in lines):
               print('FAIL test ended before named checks; raw output withheld', flush=True)
           if p.returncode != 0 or not any(s.startswith('SUMMARY all passed') for s in lines):
