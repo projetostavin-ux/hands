@@ -5,6 +5,8 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 BUILD="$RUNNER_TEMP/vd-probe-build"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 PACKAGE="org.projetostavin.vdprobe"
+phase=environment
+trap 'rc=$?; echo "::error title=Probe phase::stage=$phase code=$rc"' ERR
 mkdir -p "$BUILD/classes" "$BUILD/dex"
 
 if [[ -z "$SDK" || ! -s "$SDK/platforms/android-31/android.jar" ]]; then
@@ -22,9 +24,13 @@ done
 
 "$BT/aapt" package -f --min-sdk-version 31 --target-sdk-version 31 \
   -M "$ROOT/AndroidManifest.xml" -I "$ANDROID_JAR" -F "$BUILD/unsigned.apk"
+phase=javac
 javac -source 8 -target 8 -bootclasspath "$ANDROID_JAR" \
   -d "$BUILD/classes" "$ROOT/ProbeInstrumentation.java" 2>/dev/null
-"$BT/d8" --lib "$ANDROID_JAR" --min-api 31 --output "$BUILD/dex" "$BUILD/classes" >/dev/null 2>&1
+phase=jar_d8
+jar cf "$BUILD/classes.jar" -C "$BUILD/classes" .
+"$BT/d8" --lib "$ANDROID_JAR" --min-api 31 --output "$BUILD/dex" "$BUILD/classes.jar" >/dev/null 2>&1
+phase=apk_signing
 (
   cd "$BUILD/dex"
   "$BT/aapt" add "$BUILD/unsigned.apk" classes.dex >/dev/null
@@ -37,6 +43,7 @@ keytool -genkeypair -noprompt -keystore "$BUILD/probe.keystore" \
   --key-pass pass:android --out "$BUILD/probe.apk" "$BUILD/unsigned.apk" >/dev/null 2>&1
 
 adb install -t "$BUILD/probe.apk" >/dev/null 2>&1
+phase=instrumentation
 set +e
 INSTRUMENTATION_OUTPUT="$(adb shell am instrument -w "$PACKAGE/.ProbeInstrumentation" 2>/dev/null)"
 INSTRUMENTATION_EXIT=$?
@@ -49,6 +56,7 @@ if [[ ! "$REPORT" =~ ^untrusted_created=(yes|no)[[:space:]]secondary_id_valid=(y
   exit 3
 fi
 printf 'RESULT %s\n' "$REPORT"
+echo "::notice title=Virtual display probe::$REPORT"
 printf 'RESULT instrumentation_exit=%s\n' "$INSTRUMENTATION_EXIT"
 printf 'RESULT scope=instrumentation_only_no_activity_no_tasks_no_user_apps\n'
 printf 'RESULT build=runner_aapt_javac_d8_apksigner android_api=31\n'
