@@ -48,18 +48,36 @@ jobs:
           set -e
           if [ "$result" -ne 0 ]; then
             python3 - "$RUNNER_TEMP/gradle-validation.log" <<'PY'
-          import pathlib, re, sys
+          import pathlib, re, sys, xml.etree.ElementTree as ET
           lines = pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()
           patterns = (
               re.compile(r"^\s*e: .+\.(?:kt|kts):\d+:\d+:"),
               re.compile(r"^.*\.(?:java|kt):\d+(?::\d+)?:\s*error:", re.I),
-              re.compile(r"^(?:FAILURE:|What went wrong:|Execution failed for task|> Task .* FAILED|BUILD FAILED|There were failing tests|Could not resolve|Could not find|Minimum supported|Unsupported class file)", re.I),
+              re.compile(r"^(?:FAILURE:|What went wrong:|Execution failed for task|> Task .* FAILED|BUILD FAILED|Could not resolve|Could not find|Minimum supported|Unsupported class file)", re.I),
+              re.compile(r"There were failing tests|See the report at:", re.I),
           )
           selected = []
           for line in lines:
               text = line.strip()
               if text and any(p.search(line) for p in patterns) and text not in selected:
                   selected.append(text)
+          reports = pathlib.Path("hands-app/build/test-results/testDebugUnitTest")
+          if reports.exists():
+              for report in sorted(reports.glob("TEST-*.xml")):
+                  try:
+                      root = ET.parse(report).getroot()
+                  except (ET.ParseError, OSError):
+                      continue
+                  for case in root.iter("testcase"):
+                      failure = next((child for child in case if child.tag in ("failure", "error")), None)
+                      if failure is None:
+                          continue
+                      detail = failure.get("message") or (failure.text or "").splitlines()[0:1]
+                      if isinstance(detail, list):
+                          detail = detail[0] if detail else "no failure message"
+                      detail = " ".join(str(detail).split())[:600]
+                      name = case.get("classname", "?") + "." + case.get("name", "?")
+                      selected.append("FAILED test " + name + ": " + failure.tag + ": " + detail)
           if not selected:
               selected = ["Gradle exited nonzero; no recognized compiler/test diagnostic was emitted.",
                           "See the failed step in this run for details."]
