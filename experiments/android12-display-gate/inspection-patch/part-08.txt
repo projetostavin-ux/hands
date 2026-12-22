@@ -1,0 +1,92 @@
+   observedDisplayCount = displays.size,
++            skippedDisplayCount = skipped,
++            visibleDisplays = records,
++            warning = if (skipped > 0) "partial_inventory_some_displays_unreadable" else "app_visible_displays_only_not_system_wide",
++        )
++    }
++
++    private fun Display.toRecord(): Android12DisplayRecord {
++        val size = Point()
++        @Suppress("DEPRECATION")
++        getSize(size)
++        val metrics = DisplayMetrics()
++        @Suppress("DEPRECATION")
++        getMetrics(metrics)
++        return Android12DisplayRecord(
++            displayId = displayId,
++            name = name.orEmpty(),
++            state = state,
++            widthPx = size.x,
++            heightPx = size.y,
++            densityDpi = metrics.densityDpi,
++        )
++    }
++}
+diff --git a/hands-app/src/test/java/app/hermes/hands/Android12DisplayDiscoveryTest.kt b/hands-app/src/test/java/app/hermes/hands/Android12DisplayDiscoveryTest.kt
+new file mode 100644
+index 0000000..868178d
+--- /dev/null
++++ b/hands-app/src/test/java/app/hermes/hands/Android12DisplayDiscoveryTest.kt
+@@ -0,0 +1,76 @@
++package app.hermes.hands
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class Android12DisplayDiscoveryTest {
++    @Test
++    fun android12AllowsOnlyStatusAndStopDisconnectCommands() {
++        val allowed = setOf(
++            "device.status",
++            "device.agent_screen.status",
++            "device.stream.status",
++            "device.disarm",
++            "device.agent_screen.stop",
++            "device.stream.stop",
++            "device.client.revoke_self",
++        )
++        allowed.forEach { action ->
++            assertTrue("Expected $action to remain available", Android12DisplayPolicy.allowsRemoteAction(31, action))
++            assertTrue("Expected $action to remain available", Android12DisplayPolicy.allowsRemoteAction(32, action))
++        }
++    }
++
++    @Test
++    fun android12FailsClosedForEveryOtherRemoteActionIncludingShellExec() {
++        val denied = listOf(
++            "device.shell.exec",
++            "device.snapshot",
++            "device.screenshot",
++            "device.click",
++            "device.touch",
++            "device.type",
++            "device.open_app",
++            "device.stream.start",
++            "device.agent_screen.start",
++            "device.camera.capture",
++            "device.ocr_snapshot",
++            "device.arm",
++            "device.permissions",
++            "device.gates.set",
++            "device.secure_entry",
++            "device.accessibility.enable",
++            "device.device.info",
++            "unknown.action",
++        )
++        for (sdk in 31..32) {
++            denied.forEach { action ->
++                assertFalse("Expected $action blocked on SDK $sdk", Android12DisplayPolicy.allowsRemoteAction(sdk, action))
++                assertEquals(Android12DisplayPolicy.REMOTE_BLOCK_REASON, Android12DisplayPolicy.remoteOperationBlockReason(sdk, action))
++            }
++        }
++    }
++
++    @Test
++    fun nonAndroid12RemoteCommandBehaviorIsUnchanged() {
++        val actions = listOf("device.shell.exec", "device.screenshot", "device.stream.start", "unknown.action")
++        for (sdk in listOf(30, 33, 34, 35)) {
++            actions.forEach { action ->
++                assertTrue("Expected existing policy unchanged for $action on SDK $sdk", Andro
