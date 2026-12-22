@@ -22,9 +22,27 @@ jobs:
           git apply experiments/proposed-fixes/android-HandsRuntime.kt.patch
           git apply experiments/proposed-fixes/android-HandsAgentDisplayTargetTest.kt.patch
           git apply experiments/proposed-fixes/android-PlayInstallDispatchTest.kt.patch
-      - uses: android-actions/setup-android@v3
       - name: Preparar SDK Android
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "::notice::SDK directory is $SDK"
+          MGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$MGR" ]; then
+            echo "::notice::SDK manager is missing, fetching official Android command line tools"
+            mkdir -p "$RUNNER_TEMP/android-cmdline"
+            if ! curl -fsSL --retry 2 -o "$RUNNER_TEMP/android-tools.zip" https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip; then
+              echo "::error::Could not download Android command line tools from Google"; exit 1
+            fi
+            unzip -q "$RUNNER_TEMP/android-tools.zip" -d "$RUNNER_TEMP/android-cmdline"
+            MGR="$RUNNER_TEMP/android-cmdline/cmdline-tools/bin/sdkmanager"
+          fi
+          export ANDROID_HOME="$SDK" ANDROID_SDK_ROOT="$SDK"
+          if ! "$MGR" --sdk_root="$SDK" 'platforms;android-35' 'build-tools;35.0.0' > "$RUNNER_TEMP/sdk-install.log" 2>&1; then
+            tail -n 12 "$RUNNER_TEMP/sdk-install.log" | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
       - name: Compilar e testar
         run: |
           chmod +x gradlew
