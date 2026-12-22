@@ -1,0 +1,37 @@
+--- /dev/null
++++ b/hands-app/src/test/java/app/hermes/hands/PlayInstallDispatchTest.kt
+@@ -0,0 +1,34 @@
++package app.hermes.hands
++
++import org.junit.Assert.*
++import org.junit.Test
++
++class PlayInstallDispatchTest {
++    @Test fun explicitAgentFailsClosedBeforeFallback() {
++        val noShizuku = decidePlayInstallDispatch("agent", false, 7)
++        assertFalse(noShizuku.useShizuku)
++        assertEquals("shizuku_unavailable", noShizuku.errorCode)
++        assertTrue(noShizuku.errorMessage!!.contains("requires Shizuku"))
++        assertTrue(noShizuku.errorMessage!!.contains("main screen"))
++
++        for (display in listOf(0, -1)) {
++            val invalid = decidePlayInstallDispatch("agent", true, display)
++            assertEquals("agent_screen_unavailable", invalid.errorCode)
++            assertTrue(invalid.errorMessage!!.contains("will not fall back to the main screen"))
++        }
++        val valid = decidePlayInstallDispatch("agent", true, 7)
++        assertTrue(valid.useShizuku)
++        assertEquals(7, valid.displayId)
++        assertNull(valid.errorCode)
++    }
++
++    @Test fun autoAndPrimaryKeepExistingRouting() {
++        assertFalse(decidePlayInstallDispatch("auto", false, 7).useShizuku)
++        assertEquals(0, decidePlayInstallDispatch("auto", true, 7).displayId)
++        assertEquals(7, decidePlayInstallDispatch("auto", true, 7, autoUseAgentDisplay = true).displayId)
++        val primary = decidePlayInstallDispatch("primary", true, 7)
++        assertTrue(primary.useShizuku)
++        assertEquals(0, primary.displayId)
++        assertFalse(decidePlayInstallDispatch("primary", false, 7).useShizuku)
++    }
++}

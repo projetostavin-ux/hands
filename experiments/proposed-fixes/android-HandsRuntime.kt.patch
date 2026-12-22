@@ -1,6 +1,6 @@
 --- a/hands-app/src/main/java/app/hermes/hands/HandsRuntime.kt
 +++ b/hands-app/src/main/java/app/hermes/hands/HandsRuntime.kt
-@@ -57,6 +57,12 @@
+@@ -57,6 +57,33 @@
  }
  
  /** Agent-neutral policy/executor. No Hermes profile, model or gateway dependency. */
@@ -10,16 +10,54 @@
 +    return displayId
 +}
 +
++internal data class PlayInstallDispatch(
++    val useShizuku: Boolean, val displayId: Int = 0,
++    val errorCode: String? = null, val errorMessage: String? = null,
++)
++
++/** Pure routing policy; an explicit agent target must never reach a primary-screen fallback. */
++internal fun decidePlayInstallDispatch(
++    target: String, shizukuAvailable: Boolean, displayId: Int, autoUseAgentDisplay: Boolean = false,
++): PlayInstallDispatch {
++    if (target == "agent") {
++        if (!shizukuAvailable) return PlayInstallDispatch(false, errorCode = "shizuku_unavailable",
++            errorMessage = "Installing on the agent screen requires Shizuku; the Android installer fallback could use the main screen.")
++        if (displayId <= 0) return PlayInstallDispatch(false, errorCode = "agent_screen_unavailable",
++            errorMessage = "Start the separate agent screen; actions will not fall back to the main screen")
++        return PlayInstallDispatch(true, displayId)
++    }
++    return if (shizukuAvailable) PlayInstallDispatch(true,
++        if (target == "auto" && autoUseAgentDisplay && displayId > 0) displayId else 0)
++    else PlayInstallDispatch(false)
++}
++
  class HandsRuntime(
      private val context: Context,
      val shizuku: ShizukuController,
-@@ -1655,7 +1661,8 @@
+@@ -1649,17 +1676,18 @@
+         }
+         if (pkgArg.isNotEmpty()) {
+             requirePackageAllowed(pkgArg)
+-            if (shizuku.status.value.bound) {
++            val st = state.value
++            val bound = shizuku.status.value.bound
++            val dispatch = decidePlayInstallDispatch(
++                st.target, bound, st.displayId,
++                autoUseAgentDisplay = bound && st.target == "auto" && (isLocked() || !isScreenOn() || !accessibilityReady()),
++            )
++            if (dispatch.errorCode != null) throw InstallFailure(dispatch.errorCode, dispatch.errorMessage ?: dispatch.errorCode)
++            if (dispatch.useShizuku) {
+                 check(shizuku.packageGuardCapable()) { "guard_unavailable" }
+                 val checked = JSONObject(args.toString())
                      .put("deny_packages", JSONArray(packageDenyRules()))
-                 val st = state.value
-                 val disp = when (st.target) {
+-                val st = state.value
+-                val disp = when (st.target) {
 -                    "agent" -> st.displayId.takeIf { it > 0 } ?: 0
-+                    // Never silently move an explicitly secondary-screen install to the operator's display.
-+                    "agent" -> agentInstallDisplayId(st.displayId)
-                     "auto" -> if (st.displayId > 0 && (isLocked() || !isScreenOn() || !accessibilityReady())) st.displayId else 0
-                     else -> 0
-                 }
+-                    "auto" -> if (st.displayId > 0 && (isLocked() || !isScreenOn() || !accessibilityReady())) st.displayId else 0
+-                    else -> 0
+-                }
+-                return shizuku.execute("device.apps.install", checked, disp)
++                return shizuku.execute("device.apps.install", checked, dispatch.displayId)
+             }
+             return checkNotNull(deviceTools.execute("device.apps.install", args, requirePermit))
+         }
