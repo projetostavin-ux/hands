@@ -6,7 +6,6 @@ on:
     paths:
       - .github/workflows/virtual-display-api31-probe.yml
       - ci/virtual-display-probe/**
- - ci/virtual-display-probe/run-probe.sh
   workflow_dispatch:
 
 permissions:
