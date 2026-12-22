@@ -1,0 +1,84 @@
+ands
++
++import android.content.Context
++import android.graphics.Point
++import android.hardware.display.DisplayManager
++import android.os.Build
++import android.util.DisplayMetrics
++import android.view.Display
++
++/** Android 12 support is intentionally limited to public, read-only display metadata. */
++object Android12DisplayPolicy {
++    const val ANDROID_12_MIN_SDK = 31
++    const val ANDROID_12_MAX_SDK = 32
++    const val REMOTE_BLOCK_REASON = "android12_remote_operations_disabled"
++
++    private val remoteSafeStopActions = setOf(
++        "device.status",
++        "device.agent_screen.status",
++        "device.stream.status",
++        "device.disarm",
++        "device.agent_screen.stop",
++        "device.stream.stop",
++        "device.client.revoke_self",
++    )
++
++    fun isInspectionOnly(sdk: Int): Boolean = sdk in ANDROID_12_MIN_SDK..ANDROID_12_MAX_SDK
++
++    /** Fail-closed remote-command allowlist on SDK 31–32; all other Android versions are unchanged. */
++    fun allowsRemoteAction(sdk: Int, action: String): Boolean =
++        !isInspectionOnly(sdk) || action in remoteSafeStopActions
++
++    fun remoteOperationBlockReason(sdk: Int, action: String): String? =
++        if (allowsRemoteAction(sdk, action)) null else REMOTE_BLOCK_REASON
++
++    /** Screen-control capability is always unavailable in this Android 12 integration. */
++    fun screenOperationBlockReason(sdk: Int): String? =
++        if (isInspectionOnly(sdk)) REMOTE_BLOCK_REASON else null
++}
++
++data class Android12DisplayRecord(
++    val displayId: Int,
++    val name: String,
++    val state: Int,
++    val widthPx: Int,
++    val heightPx: Int,
++    val densityDpi: Int,
++)
++
++data class Android12DisplayInventory(
++    val supported: Boolean,
++    /** The public DisplayManager inventory visible to this app; not a system-wide inventory. */
++    val source: String,
++    val observedDisplayCount: Int,
++    val skippedDisplayCount: Int,
++    /** Metadata only: records are not classified as virtual and cannot be selected for control. */
++    val visibleDisplays: List<Android12DisplayRecord>,
++    val warning: String? = null,
++)
++
++/** Read-only public Android framework adapter. It never creates, selects, controls, or captures displays. */
++class Android12DisplayDiscovery(private val context: Context) {
++    fun discover(sdk: Int = Build.VERSION.SDK_INT): Android12DisplayInventory {
++        val source = "DisplayManager.getDisplays()"
++        if (!Android12DisplayPolicy.isInspectionOnly(sdk)) {
++            return Android12DisplayInventory(false, source, 0, 0, emptyList(), "inspection_supported_only_on_sdk_31_32")
++        }
++        val manager = context.getSystemService(DisplayManager::class.java)
++            ?: return Android12DisplayInventory(false, source, 0, 0, emptyList(), "display_manager_unavailable")
++        val displays = try {
++            manager.displays.toList()
++        } catch (_: SecurityException) {
++            return Android12DisplayInventory(false, source, 0, 0, emptyList(), "display_inventory_denied")
++        } catch (_: RuntimeException) {
++            return Android12DisplayInventory(false, source, 0, 0, emptyList(), "display_inventory_failed")
++        }
++
++        var skipped = 0
++        val records = displays.mapNotNull { display ->
++            runCatching { display.toRecord() }.getOrNull().also { if (it == null) skipped++ }
++        }
++        return Android12DisplayInventory(
++            supported = true,
++            source = source,
++         
