@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.projetostavin.vdprobe">
+ <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="31"/>
+ <application android:label="Synthetic display isolation probe" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+  <activity android:name=".FocusSentinelActivity" android:exported="false"/>
+  <instrumentation android:name=".IsolationInstrumentation" android:targetPackage="org.projetostavin.vdprobe" android:functionalTest="true"/>
+ </application>
+</manifest>

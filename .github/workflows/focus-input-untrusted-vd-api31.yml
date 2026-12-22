@@ -1,0 +1,36 @@
+name: Synthetic untrusted-display focus and input probe
+on:
+  push:
+    branches: [exp/focus-input-untrusted-vd-api31-20261222]
+    paths:
+      - .github/workflows/focus-input-untrusted-vd-api31.yml
+      - ci/focus-input-probe/**
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout isolated experiment
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Require disposable runner KVM
+        run: test -c /dev/kvm && sudo chmod a+rw /dev/kvm && test -r /dev/kvm && test -w /dev/kvm
+      - name: Set up pinned Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Run probe on disposable API 31 emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 31
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: true
+          script: bash ci/focus-input-probe/run-probe.sh
