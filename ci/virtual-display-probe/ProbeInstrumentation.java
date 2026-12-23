@@ -4,25 +4,25 @@ import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.ActivityOptions;
 import android.app.Instrumentation;
+import android.app.Presentation;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.ActivityInfo;
-import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
+import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.ImageReader;
 import android.os.Bundle;
-import android.os.Process;
 import android.os.SystemClock;
 import android.view.Display;
-import android.view.Surface;
-import java.util.ArrayList;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.TextView;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Synthetic API 31 diagnostic. It never launches when display preflight denies. */
+/** API 31 fail-closed diagnostic. It launches only its own synthetic Activity, after preflight. */
 public final class ProbeInstrumentation extends Instrumentation {
     private static final long WAIT_MS = 5000L, POLL_MS = 50L;
 
@@ -35,122 +35,135 @@ public final class ProbeInstrumentation extends Instrumentation {
     }
 
     private String runProbe() {
-        Context instrumentationContext = getContext();
-        Context targetContext = getTargetContext();
-        PackageManager pm = targetContext.getPackageManager();
-        ActivityManager am = (ActivityManager) targetContext.getSystemService(Context.ACTIVITY_SERVICE);
-        DisplayManager dm = (DisplayManager) targetContext.getSystemService(Context.DISPLAY_SERVICE);
-        int processUid = Process.myUid();
-        int instrumentationUid = instrumentationContext.getApplicationInfo().uid;
-        int targetUid = targetContext.getApplicationInfo().uid;
-        int resolvedUid = -1;
-        boolean secondaryFeature = pm.hasSystemFeature(PackageManager.FEATURE_ACTIVITIES_ON_SECONDARY_DISPLAYS);
-        String resolved = "missing", enabled = "unknown", exported = "unknown";
-        String resizeable = "unknown", activityFlags = "unavailable";
-        Intent own = new Intent(targetContext, ProbeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        own.putExtra("role", "secondary");
-        try {
-            ResolveInfo ri = pm.resolveActivity(own, PackageManager.MATCH_DEFAULT_ONLY);
-            if (ri != null && ri.activityInfo != null) {
-                ActivityInfo ai = ri.activityInfo;
-                resolved = (targetContext.getPackageName().equals(ai.packageName)
-                        && ProbeActivity.class.getName().equals(ai.name)) ? "match" : "other";
-                resolvedUid = ai.applicationInfo == null ? -1 : ai.applicationInfo.uid;
-                enabled = yes(ai.enabled && (ai.applicationInfo == null || ai.applicationInfo.enabled));
-                exported = yes(ai.exported);
-                // This isolated APK manifest declares resizeableActivity=true.
-                // Android 12 hides the corresponding ActivityInfo resize-mode helpers.
-                resizeable = "manifest_true";
-                activityFlags = Integer.toString(ai.flags);
-            }
-        } catch (RuntimeException ignored) { resolved = "error"; }
-
-        String p0Instr = preflight(am, instrumentationContext, own, Display.DEFAULT_DISPLAY);
-        String p0Target = preflight(am, targetContext, own, Display.DEFAULT_DISPLAY);
+        final Context context = getTargetContext();
+        final ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+        final DisplayManager dm = (DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE);
+        final Intent own = new Intent(context, ProbeActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("role", "secondary");
         ImageReader reader = null;
         VirtualDisplay vd = null;
-        String created = "no", privateDisplay = "no", pVdInstr = "not_run", pVdTarget = "not_run";
-        String launch = "not_attempted", error = "none";
+        GatePresentation presentation = null;
         int displayId = -1;
+        String created = "no", privateDisplay = "no", presentationShown = "no";
+        String preflightBefore = "not_run", preflightAfter = "not_run";
+        String launch = "not_attempted", secondaryDisplay = "-1", error = "none";
         Snap sentinel = Snap.empty(), secondary = Snap.empty();
+        String primaryFocusBefore = "unknown", primaryFocusAfter = "unknown";
         try {
-            if ("allowed".equals(p0Target)) {
-                Intent sentinelIntent = new Intent(targetContext, ProbeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                sentinelIntent.putExtra("role", "sentinel");
-                startActivitySync(sentinelIntent);
-                sentinel = await("sentinel", WAIT_MS);
+            preflightBefore = preflight(am, context, own, Display.DEFAULT_DISPLAY);
+            if (!"allowed".equals(preflightBefore)) {
+                error = "primary_preflight_denied";
+                return report(created, privateDisplay, displayId, presentationShown,
+                        preflightBefore, preflightAfter, launch, sentinel, secondary,
+                        primaryFocusBefore, primaryFocusAfter, error);
             }
+            // The only Activity launched before the gate is this app's synthetic primary sentinel.
+            Intent primary = new Intent(context, ProbeActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("role", "sentinel");
+            startActivitySync(primary);
+            sentinel = await("sentinel", WAIT_MS);
+            primaryFocusBefore = sentinel.focus;
 
-            reader = ImageReader.newInstance(320, 240, PixelFormat.RGBA_8888, 2);
-            vd = dm.createVirtualDisplay("same-uid-private-activity-diagnose", 320, 240, 160,
+            reader = ImageReader.newInstance(320, 240, PixelFormat.RGBA_8888, 3);
+            vd = dm.createVirtualDisplay("presentation-activity-gate", 320, 240, 160,
                     reader.getSurface(), DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
             if (vd == null) {
-                error = "display_create_rejected";
-            } else {
-                created = "yes";
-                Display d = vd.getDisplay();
-                displayId = d == null ? -1 : d.getDisplayId();
-                privateDisplay = d != null && (d.getFlags() & Display.FLAG_PRIVATE) != 0 ? "yes" : "no";
-                pVdInstr = preflight(am, instrumentationContext, own, displayId);
-                pVdTarget = preflight(am, targetContext, own, displayId);
-                if (!secondaryFeature) {
-                    launch = "feature_unsupported";
-                } else if (!"allowed".equals(pVdTarget)) {
-                    launch = "preflight_denied";
-                } else if (processUid != targetUid || resolvedUid != targetUid) {
-                    launch = "uid_mismatch";
-                } else if (!"yes".equals(privateDisplay)) {
-                    launch = "display_not_private";
-                } else {
-                    // Use the documented target application context; do not try if target preflight denied.
-                    try {
-                        ActivityOptions options = ActivityOptions.makeBasic();
-                        options.setLaunchDisplayId(displayId);
-                        targetContext.startActivity(own, options.toBundle());
-                        launch = "start_returned";
-                        secondary = await("secondary", WAIT_MS);
-                        launch = secondary.observed ? "callback_observed" : "callback_timeout";
-                    } catch (SecurityException denied) {
-                        launch = "security_denied"; error = "permission_denied";
-                    } catch (RuntimeException rejected) {
-                        launch = "runtime_rejected"; error = "runtime_rejected";
-                    }
-                }
-                sentinel = await("sentinel", 1000L);
-                secondary = await("secondary", 1000L);
+                error = "display_create_null";
+                return report(created, privateDisplay, displayId, presentationShown,
+                        preflightBefore, preflightAfter, launch, sentinel, secondary,
+                        primaryFocusBefore, primaryFocusAfter, error);
             }
-        } catch (SecurityException denied) { error = "permission_denied"; }
-          catch (RuntimeException rejected) { error = "runtime_rejected"; }
-        finally {
-            if (vd != null) try { vd.release(); } catch (RuntimeException ignored) { error = "release_failed"; }
-            if (reader != null) try { reader.close(); } catch (RuntimeException ignored) { error = "surface_close_failed"; }
+            created = "yes";
+            Display display = vd.getDisplay();
+            displayId = display == null ? -1 : display.getDisplayId();
+            privateDisplay = display != null && (display.getFlags() & Display.FLAG_PRIVATE) != 0 ? "yes" : "no";
+            if (displayId <= Display.DEFAULT_DISPLAY || !"yes".equals(privateDisplay)) {
+                error = "not_private_secondary";
+                return report(created, privateDisplay, displayId, presentationShown,
+                        preflightBefore, preflightAfter, launch, sentinel, secondary,
+                        primaryFocusBefore, primaryFocusAfter, error);
+            }
+
+            final Display targetDisplay = display;
+            final GatePresentation[] holder = new GatePresentation[1];
+            runOnMainSync(() -> {
+                holder[0] = new GatePresentation(context, targetDisplay);
+                holder[0].show();
+            });
+            presentation = holder[0];
+            presentationShown = awaitPresentation(presentation) ? "yes" : "no";
+            if (!"yes".equals(presentationShown)) {
+                error = "presentation_not_visible";
+                return report(created, privateDisplay, displayId, presentationShown,
+                        preflightBefore, preflightAfter, launch, sentinel, secondary,
+                        primaryFocusBefore, primaryFocusAfter, error);
+            }
+
+            // Recheck this one explicit own synthetic Activity. Never try a launch on denial.
+            preflightAfter = preflight(am, context, own, displayId);
+            if (!"allowed".equals(preflightAfter)) {
+                launch = "preflight_denied_abort";
+            } else {
+                try {
+                    ActivityOptions options = ActivityOptions.makeBasic();
+                    options.setLaunchDisplayId(displayId);
+                    context.startActivity(own, options.toBundle());
+                    launch = "start_returned";
+                    secondary = await("secondary", WAIT_MS);
+                    secondaryDisplay = Integer.toString(secondary.display);
+                    launch = secondary.observed && secondary.display == displayId
+                            ? "secondary_lifecycle_verified" : "lifecycle_or_display_mismatch";
+                } catch (SecurityException denied) {
+                    launch = "security_denied";
+                    error = "permission_denied";
+                } catch (RuntimeException rejected) {
+                    launch = "runtime_rejected";
+                    error = "runtime_rejected";
+                }
+            }
+            sentinel = await("sentinel", 1000L);
+            secondary = await("secondary", 1000L);
+            primaryFocusAfter = sentinel.focus;
+        } catch (SecurityException denied) {
+            error = "permission_denied";
+        } catch (RuntimeException rejected) {
+            error = "runtime_rejected";
+        } finally {
+            if (presentation != null) {
+                final GatePresentation p = presentation;
+                try { runOnMainSync(p::dismiss); }
+                catch (RuntimeException ignored) { if ("none".equals(error)) error = "presentation_dismiss_failed"; }
+            }
+            if (vd != null) try { vd.release(); }
+            catch (RuntimeException ignored) { if ("none".equals(error)) error = "display_release_failed"; }
+            if (reader != null) try { reader.close(); }
+            catch (RuntimeException ignored) { if ("none".equals(error)) error = "reader_close_failed"; }
         }
-        String displayMatch = secondary.observed && secondary.display == displayId ? "yes" : "no";
-        return "feature_secondary=" + yes(secondaryFeature)
-                + " uid_process=" + processUid + " uid_instrumentation=" + instrumentationUid
-                + " uid_target=" + targetUid + " uid_resolved=" + resolvedUid
-                + " uid_process_eq_instrumentation=" + yes(processUid == instrumentationUid)
-                + " uid_process_eq_target=" + yes(processUid == targetUid)
-                + " uid_process_eq_resolved=" + yes(resolvedUid >= 0 && processUid == resolvedUid)
-                + " context_relation=" + (instrumentationUid == targetUid ? "same_uid" : "different_uid")
-                + " resolved_activity=" + resolved + " activity_enabled=" + enabled
-                + " activity_exported=" + exported + " activity_resizeable=" + resizeable
-                + " activity_flags=" + activityFlags
-                + " preflight0_instrumentation=" + p0Instr + " preflight0_target=" + p0Target
-                + " created=" + created + " private=" + privateDisplay + " virtual_display_id=" + displayId
-                + " preflight_vd_instrumentation=" + pVdInstr + " preflight_vd_target=" + pVdTarget
-                + " launch_result=" + launch + " sentinel_callback=" + sentinel.events
-                + " sentinel_display_id=" + sentinel.display + " sentinel_task_id=" + sentinel.task
-                + " secondary_callback=" + secondary.events + " secondary_display_id=" + secondary.display
-                + " secondary_task_id=" + secondary.task + " display_id_match=" + displayMatch
-                + " trusted_flag=no special_permissions=none input=none error=" + error;
+        if ("-1".equals(secondaryDisplay)) secondaryDisplay = Integer.toString(secondary.display);
+        return report(created, privateDisplay, displayId, presentationShown,
+                preflightBefore, preflightAfter, launch, sentinel, secondary,
+                primaryFocusBefore, primaryFocusAfter, error);
     }
 
-    private static String preflight(ActivityManager am, Context context, Intent intent, int displayId) {
-        try { return am.isActivityStartAllowedOnDisplay(context, displayId, intent) ? "allowed" : "denied"; }
+    private static boolean awaitPresentation(Presentation p) {
+        long end = SystemClock.uptimeMillis() + WAIT_MS;
+        AtomicBoolean visible = new AtomicBoolean(false);
+        do {
+            try {
+                p.getWindow().getDecorView().post(() -> visible.set(p.isShowing()
+                        && p.getWindow().getDecorView().isAttachedToWindow()
+                        && p.getWindow().getDecorView().getVisibility() == View.VISIBLE));
+                SystemClock.sleep(POLL_MS);
+            } catch (RuntimeException ignored) { return false; }
+            if (visible.get()) return true;
+        } while (SystemClock.uptimeMillis() < end);
+        return false;
+    }
+
+    private static String preflight(ActivityManager am, Context c, Intent own, int id) {
+        try { return am.isActivityStartAllowedOnDisplay(c, id, own) ? "allowed" : "denied"; }
         catch (RuntimeException ignored) { return "error"; }
     }
-    private static String yes(boolean value) { return value ? "yes" : "no"; }
     private static Snap await(String role, long ms) {
         long end = SystemClock.uptimeMillis() + ms;
         Snap s;
@@ -158,18 +171,73 @@ public final class ProbeInstrumentation extends Instrumentation {
         while (SystemClock.uptimeMillis() < end);
         return Telemetry.latest(role);
     }
+    private static String report(String created, String priv, int id, String shown,
+            String before, String after, String launch, Snap primary, Snap secondary,
+            String focusBefore, String focusAfter, String error) {
+        return "created=" + created + " private=" + priv + " display_id=" + id
+                + " presentation_shown=" + shown + " preflight_before=" + before
+                + " preflight_after=" + after + " launch=" + launch
+                + " primary_events=" + primary.events + " primary_focus_before=" + focusBefore
+                + " primary_focus_after=" + focusAfter + " secondary_events=" + secondary.events
+                + " secondary_display=" + secondary.display + " secondary_task=" + secondary.task
+                + " error=" + error + " scope=synthetic_own_activity_no_input_no_privileged_api";
+    }
+}
+
+/** Genuine application window on the app-owned virtual display; not an Activity/task. */
+final class GatePresentation extends Presentation {
+    GatePresentation(Context context, Display display) { super(context, display); }
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        TextView marker = new TextView(getContext());
+        marker.setText("HANDS SYNTHETIC PRESENTATION");
+        marker.setTextSize(20f);
+        marker.setTextColor(Color.WHITE);
+        marker.setBackgroundColor(Color.rgb(42, 94, 72));
+        marker.setGravity(android.view.Gravity.CENTER);
+        marker.setLayoutParams(new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT));
+        setContentView(marker);
+    }
+}
+
+final class ProbeActivity extends Activity {
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        String role = getIntent().getStringExtra("role");
+        if (role == null) role = "unknown";
+        getWindow().getDecorView().setBackgroundColor(Color.rgb(30, 50, 90));
+        Telemetry.event(this, role, "created");
+    }
+    @Override protected void onStart() { super.onStart(); Telemetry.event(this, role(), "started"); }
+    @Override protected void onResume() { super.onResume(); Telemetry.event(this, role(), "resumed"); }
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        Telemetry.focus(this, role(), hasFocus);
+    }
+    @Override protected void onPause() { Telemetry.event(this, role(), "paused"); super.onPause(); }
+    @Override protected void onDestroy() { Telemetry.event(this, role(), "destroyed"); super.onDestroy(); }
+    private String role() { String r = getIntent().getStringExtra("role"); return r == null ? "unknown" : r; }
 }
 
 final class Telemetry {
     private static final Map<Activity, Rec> RECORDS = new IdentityHashMap<>();
     private static int nextId;
     static synchronized void event(Activity a, String role, String event) {
-        Rec r = RECORDS.get(a);
-        if (r == null) { r = new Rec(role, ++nextId); RECORDS.put(a, r); }
-        Display d = a.getDisplay();
+        Rec r = record(a, role); Display d = a.getDisplay();
         if (d != null) r.display = d.getDisplayId();
         r.task = a.getTaskId();
         if (!r.events.contains(event)) r.events.add(event);
+    }
+    static synchronized void focus(Activity a, String role, boolean hasFocus) {
+        Rec r = record(a, role); r.focus = hasFocus ? "yes" : "no";
+        Display d = a.getDisplay(); if (d != null) r.display = d.getDisplayId();
+        r.task = a.getTaskId();
+    }
+    private static Rec record(Activity a, String role) {
+        Rec r = RECORDS.get(a);
+        if (r == null) { r = new Rec(role, ++nextId); RECORDS.put(a, r); }
+        return r;
     }
     static synchronized Snap latest(String role) {
         Rec best = null;
@@ -178,18 +246,14 @@ final class Telemetry {
     }
 }
 final class Rec {
-    final String role; final int id; final ArrayList<String> events = new ArrayList<>();
-    int display = -1, task = -1;
+    final String role; final int id; final StringBuilder events = new StringBuilder();
+    int display = -1, task = -1; String focus = "unknown";
     Rec(String role, int id) { this.role = role; this.id = id; }
 }
 final class Snap {
-    final boolean observed; final int display, task; final String events;
-    Snap(Rec r) { observed = r.events.contains("created"); display = r.display; task = r.task; events = join(r.events); }
-    private Snap() { observed = false; display = -1; task = -1; events = "none"; }
+    final boolean observed; final int display, task; final String events, focus;
+    Snap(Rec r) { observed = r.events.indexOf("created") >= 0; display = r.display;
+        task = r.task; events = r.events.length() == 0 ? "none" : r.events.toString(); focus = r.focus; }
+    private Snap() { observed = false; display = -1; task = -1; events = "none"; focus = "unknown"; }
     static Snap empty() { return new Snap(); }
-    private static String join(ArrayList<String> values) {
-        StringBuilder b = new StringBuilder();
-        for (String value : values) { if (b.length() > 0) b.append('+'); b.append(value); }
-        return b.toString();
-    }
 }
