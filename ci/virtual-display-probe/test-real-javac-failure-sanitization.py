@@ -58,6 +58,15 @@ class FailureSanitizationTests(unittest.TestCase):
         for forbidden in ("SECRET_TOKEN", "/tmp/", "compiler.err."):
             self.assertNotIn(forbidden, line)
 
+    def test_sanitized_header_captures_all_four_fields(self):
+        for header, expected in (
+            ("RESULT compile=failed diagnostics=3 visible=3 suppressed=0", ("failed", "3", "3", "0")),
+            ("RESULT compile=passed diagnostics=24+ visible=24 suppressed=24+", ("passed", "24+", "24", "24+")),
+        ):
+            match = RUNNER.HEADER.fullmatch(header)
+            self.assertIsNotNone(match)
+            self.assertEqual(match.groups(), expected)
+
     def test_java_failure_marker_exposes_only_fixed_phase(self):
         marker = "RESULT status=diagnostic_experiment_failed phase=compiler_invocation"
         self.assertEqual(
