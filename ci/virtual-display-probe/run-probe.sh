@@ -76,7 +76,7 @@ if [[ -z "$REPORT" ]]; then
  exit 4
 fi
 
-FACTS_REGEX='^feature_secondary=(yes|no|unknown) permission_activity_embedding=(granted|denied|unknown) activity_allow_embedded=(yes|no|unknown) process_uid_matches_app=(yes|no|unknown) display_flags=(-1|[0-9]+)$'
+FACTS_REGEX='^feature_secondary=(yes|no|unknown) permission_activity_embedding=(granted|denied|unknown) manifest_allow_embedded=(yes|no|unknown) process_uid_matches_app=(yes|no|unknown) display_flags=(-1|[0-9]+)$'
 if [[ ! "$FACTS" =~ $FACTS_REGEX ]]; then
   echo 'RESULT probe=failed_closed malformed_runtime_facts'
   exit 5
