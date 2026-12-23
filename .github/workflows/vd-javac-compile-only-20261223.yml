@@ -37,13 +37,22 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
+      - name: Use runner Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [[ -d "$SDK/cmdline-tools/latest/bin" ]]; then
+            echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
 
       - name: Install isolated Android compile inputs
         shell: bash
         run: |
           set -euo pipefail
-          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           if [[ -z "$SDK" ]]; then
             echo '::error title=Android SDK setup::sdk_unavailable'
             exit 1
@@ -61,6 +70,15 @@ jobs:
             exit 1
           fi
           LOG="$RUNNER_TEMP/sdk-install-private"
+          set +e
+          yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses >"$LOG" 2>&1
+          sdkmanager_rc="${PIPESTATUS[1]}"
+          set -e
+          if [[ "$sdkmanager_rc" != 0 ]]; then
+            rm -f "$LOG"
+            echo '::error title=Android SDK setup::license_acceptance_failed'
+            exit 1
+          fi
           if ! "$SDKMANAGER" --sdk_root="$SDK" 'platforms;android-31' 'build-tools;35.0.0' >"$LOG" 2>&1; then
             rm -f "$LOG"
             echo '::error title=Android SDK setup::sdk_install_failed'
