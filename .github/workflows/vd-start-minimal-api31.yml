@@ -1,0 +1,24 @@
+name: Minimal API 31 secondary activity start check
+on:
+  push:
+    branches: [exp/vd-start-minimal-api31-20261223]
+    paths:
+      - .github/workflows/vd-start-minimal-api31.yml
+      - ci/vd-start-probe/**
+permissions:
+  contents: read
+jobs:
+  emulator-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Run one minimal API 31 emulator check
+        shell: bash
+        run: bash ci/vd-start-probe/ci.sh
