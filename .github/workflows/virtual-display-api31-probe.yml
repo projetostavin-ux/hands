@@ -2,7 +2,7 @@ name: Inert virtual display API 31 probe
 
 on:
   push:
-    branches: [probe-virtual-display-api31, exp/own-activity-private-vd-api31-diagnose, exp/presentation-activity-gate-api31-20261223, exp/diagnose-public-activity-api31-20261223, exp/android12-public-runtime-facts-20261223, exp/android12-public-runtime-kvm-20261223]
+    branches: [probe-virtual-display-api31, exp/own-activity-private-vd-api31-diagnose, exp/presentation-activity-gate-api31-20261223, exp/diagnose-public-activity-api31-20261223, exp/android12-public-runtime-facts-20261223, exp/android12-public-runtime-kvm-20261223, exp/vd-diagnostic-sanitization-20261223]
     paths:
       - .github/workflows/virtual-display-api31-probe.yml
       - ci/virtual-display-probe/**
@@ -20,6 +20,11 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
+
+      - name: Test sanitized diagnostics without Android
+        run: |
+          python3 ci/virtual-display-probe/test-sanitized-run.py
+          python3 ci/virtual-display-probe/test-real-diagnostics.py
 
       - name: Enable KVM on ephemeral runner
         shell: bash
@@ -59,7 +64,7 @@ jobs:
           REPORT="$TMP/vdprobe-sanitized-report"
           if [[ -s "$STATE" ]]; then
             RESULT="$(head -n 1 "$STATE")"
-            [[ "$RESULT" =~ ^stage=[a-z_]+\ rc=[0-9]{1,3}\ reason=[a-z_]+\ detail=[a-z_]+$ ]] || RESULT="stage=report rc=1 reason=invalid_sanitized_state detail=none"
+            [[ "$RESULT" =~ ^stage=[a-z_]+\ rc=[0-9]{1,3}\ reason=[a-z0-9_]+\ detail=[a-z0-9_]+$ ]] || RESULT="stage=report rc=1 reason=invalid_sanitized_state detail=none"
           else
             RESULT="stage=emulator_runner rc=1 reason=runner_failed_before_script detail=none"
           fi
