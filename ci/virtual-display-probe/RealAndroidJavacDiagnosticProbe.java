@@ -80,6 +80,26 @@ public final class RealAndroidJavacDiagnosticProbe {
                 + " category=" + category(kind, privateCode);
     }
 
+    private static boolean[] candidateMatches(String privateMessage) {
+        return new boolean[] {
+                privateMessage.contains("LambdaMetafactory"),
+                privateMessage.contains("dismiss"),
+                containsWord(privateMessage, "p")
+        };
+    }
+
+    private static boolean containsWord(String text, String candidate) {
+        int at = text.indexOf(candidate);
+        while (at >= 0) {
+            int end = at + candidate.length();
+            boolean left = at == 0 || !Character.isJavaIdentifierPart(text.charAt(at - 1));
+            boolean right = end == text.length() || !Character.isJavaIdentifierPart(text.charAt(end));
+            if (left && right) return true;
+            at = text.indexOf(candidate, at + 1);
+        }
+        return false;
+    }
+
     private static long cappedIncrement(long value) {
         return value >= MAX_VISIBLE ? MAX_VISIBLE + 1L : value + 1L;
     }
@@ -110,6 +130,9 @@ public final class RealAndroidJavacDiagnosticProbe {
         if (!"RESULT source=ProbeActivity.java line=1 column=1 category=ERROR".equals(unknownCategory)) {
             throw new IllegalStateException();
         }
+        boolean[] candidates = candidateMatches("LambdaMetafactory dismiss variable p");
+        if (!candidates[0] || !candidates[1] || !candidates[2]
+                || containsWord("application pvalue", "p")) throw new IllegalStateException();
     }
 
     private static String labelFor(Path path) {
@@ -119,8 +142,8 @@ public final class RealAndroidJavacDiagnosticProbe {
         return null;
     }
 
-    private static void run(Path instrumentation, Path activity, Path androidJar, Path classes)
-            throws Exception {
+    private static void run(Path instrumentation, Path activity, Path androidJar, Path classes,
+                            boolean emitCandidateBooleans) throws Exception {
         instrumentation = instrumentation.toRealPath();
         activity = activity.toRealPath();
         androidJar = androidJar.toRealPath();
@@ -165,9 +188,14 @@ public final class RealAndroidJavacDiagnosticProbe {
         }
 
         List<String> visible = new ArrayList<>();
+        boolean[] candidates = new boolean[3];
         long total = 0;
         long suppressed = 0;
         for (Diagnostic<? extends JavaFileObject> diagnostic : collector.getDiagnostics()) {
+            // Compiler prose stays in memory; only fixed candidate booleans can escape.
+            String privateMessage = diagnostic.getMessage(Locale.ROOT);
+            boolean[] matches = candidateMatches(privateMessage);
+            for (int i = 0; i < candidates.length; i++) candidates[i] |= matches[i];
             total = cappedIncrement(total);
             JavaFileObject source = diagnostic.getSource();
             String safe = source == null ? null : sanitize(source.toUri().toString(),
@@ -184,17 +212,23 @@ public final class RealAndroidJavacDiagnosticProbe {
         System.out.println("RESULT compile=" + (compiled ? "passed" : "failed")
                 + " diagnostics=" + countLabel(total) + " visible=" + visible.size()
                 + " suppressed=" + countLabel(suppressed));
+        if (emitCandidateBooleans) {
+            System.out.println("RESULT candidate=c1 matched=" + (candidates[0] ? "yes" : "no"));
+            System.out.println("RESULT candidate=c2 matched=" + (candidates[1] ? "yes" : "no"));
+            System.out.println("RESULT candidate=c3 matched=" + (candidates[2] ? "yes" : "no"));
+        }
         for (String row : visible) System.out.println(row);
     }
 
     public static void main(String[] args) {
-        if (args.length != 4) {
+        if (args.length != 5 || !("baseline".equals(args[4]) || "variant".equals(args[4]))) {
             System.out.println("RESULT status=input_invalid");
             System.exit(2);
         }
         try {
             selfTest();
-            run(Path.of(args[0]), Path.of(args[1]), Path.of(args[2]), Path.of(args[3]));
+            run(Path.of(args[0]), Path.of(args[1]), Path.of(args[2]), Path.of(args[3]),
+                    "baseline".equals(args[4]));
         } catch (Throwable failure) {
             // Do not emit exception class, message, compiler text, or any input-derived value.
             System.out.println("RESULT status=diagnostic_experiment_failed");
