@@ -35,7 +35,7 @@ try:
  if n != 1:
  raise ValueError()
  event = re.compile(r'if\s*\(\s*!\s*r\.events\.contains\(event\)\s*\)\s*r\.events\.add\(event\)\s*;')
- replacement = "if(r.events.indexOf(event)<0){if(r.events.length()>0)r.events.append(chr(44));r.events.append(event);}"
+ replacement = "if(r.events.indexOf(event)<0){if(r.events.length()>0)r.events.append((char)44);r.events.append(event);}"
  text, n = event.subn(replacement, text)
  if n != 1:
  raise ValueError()
