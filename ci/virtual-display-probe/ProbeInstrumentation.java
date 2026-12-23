@@ -86,9 +86,11 @@ public final class ProbeInstrumentation extends Instrumentation {
 
             final Display targetDisplay = display;
             final GatePresentation[] holder = new GatePresentation[1];
-            runOnMainSync(() -> {
-                holder[0] = new GatePresentation(context, targetDisplay);
-                holder[0].show();
+            runOnMainSync(new Runnable() {
+                @Override public void run() {
+                    holder[0] = new GatePresentation(context, targetDisplay);
+                    holder[0].show();
+                }
             });
             presentation = holder[0];
             presentationShown = awaitPresentation(presentation) ? "yes" : "no";
