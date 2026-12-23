@@ -41,6 +41,9 @@ REASONS = {
     "invalid_candidate_result", "invalid_visible_count", "invalid_diagnostic_count",
     "invalid_sanitized_row", "out_of_range_position", "output_not_sanitized",
     "subprocess_timeout", "subprocess_start_failed", "python_exception",
+    "python_index_error", "python_key_error", "python_type_error", "python_value_error",
+    "python_attribute_error", "python_encoding_error", "python_runtime_error",
+    "python_assertion_error",
     "java_input_validation", "java_self_test", "java_source_validation",
     "java_output_prepare", "java_source_read", "java_compiler_setup",
     "java_compiler_invocation", "java_diagnostic_collection", "java_safe_output",
@@ -77,6 +80,22 @@ def failure_from_exception(exc: Exception) -> str:
         return "subprocess_timeout"
     if isinstance(exc, OSError):
         return "subprocess_start_failed"
+    if isinstance(exc, IndexError):
+        return "python_index_error"
+    if isinstance(exc, KeyError):
+        return "python_key_error"
+    if isinstance(exc, TypeError):
+        return "python_type_error"
+    if isinstance(exc, UnicodeError):
+        return "python_encoding_error"
+    if isinstance(exc, ValueError):
+        return "python_value_error"
+    if isinstance(exc, AttributeError):
+        return "python_attribute_error"
+    if isinstance(exc, AssertionError):
+        return "python_assertion_error"
+    if isinstance(exc, RuntimeError):
+        return "python_runtime_error"
     return "python_exception"
 
 
