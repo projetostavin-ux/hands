@@ -20,7 +20,10 @@ class FailureSanitizationTests(unittest.TestCase):
         cases = (
             (subprocess.TimeoutExpired(["javac", sensitive], 60, output=sensitive), "subprocess_timeout"),
             (OSError(sensitive), "subprocess_start_failed"),
-            (RuntimeError(sensitive), "python_exception"),
+            (RuntimeError(sensitive), "python_runtime_error"),
+            (IndexError(sensitive), "python_index_error"),
+            (KeyError(sensitive), "python_key_error"),
+            (TypeError(sensitive), "python_type_error"),
         )
         for exception, expected in cases:
             with self.subTest(expected=expected):
@@ -39,8 +42,8 @@ class FailureSanitizationTests(unittest.TestCase):
             output.getvalue().splitlines(),
             [
                 "::warning title=Javac differential status::RESULT experiment=failed "
-                "phase=baseline_compile reason=python_exception",
-                "RESULT experiment=failed phase=baseline_compile reason=python_exception",
+                "phase=baseline_compile reason=python_runtime_error",
+                "RESULT experiment=failed phase=baseline_compile reason=python_runtime_error",
             ],
         )
         self.assertNotIn(secret, output.getvalue())
