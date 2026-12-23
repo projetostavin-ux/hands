@@ -25,6 +25,8 @@ public final class RealAndroidJavacDiagnosticProbe {
     private static final int MAX_VISIBLE = 24;
     private static final String INSTRUMENTATION = "ProbeInstrumentation.java";
     private static final String ACTIVITY = "ProbeActivity.java";
+    // Only fixed phase labels may appear in failure output.
+    private static String phase = "input_validation";
 
     private static final class SourceInfo {
         final String label;
@@ -144,6 +146,7 @@ public final class RealAndroidJavacDiagnosticProbe {
 
     private static void run(Path instrumentation, Path activity, Path androidJar, Path classes,
                             boolean emitCandidateBooleans) throws Exception {
+        phase = "source_validation";
         instrumentation = instrumentation.toRealPath();
         activity = activity.toRealPath();
         androidJar = androidJar.toRealPath();
@@ -154,14 +157,17 @@ public final class RealAndroidJavacDiagnosticProbe {
                 || androidJar.getParent() == null
                 || !"android-31".equals(androidJar.getParent().getFileName().toString())
                 || !Files.isRegularFile(androidJar)) throw new IllegalArgumentException();
+        phase = "output_prepare";
         Files.createDirectories(classes);
 
+        phase = "source_read";
         Map<String, SourceInfo> known = new HashMap<>();
         known.put(instrumentation.toUri().normalize().toString(),
                 new SourceInfo(INSTRUMENTATION, Files.readString(instrumentation, StandardCharsets.UTF_8)));
         known.put(activity.toUri().normalize().toString(),
                 new SourceInfo(ACTIVITY, Files.readString(activity, StandardCharsets.UTF_8)));
 
+        phase = "compiler_setup";
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) throw new IllegalStateException();
         DiagnosticCollector<JavaFileObject> collector = new DiagnosticCollector<>();
@@ -170,6 +176,7 @@ public final class RealAndroidJavacDiagnosticProbe {
         PrintStream oldOut = System.out;
         PrintStream oldErr = System.err;
         PrintStream discard = new PrintStream(OutputStream.nullOutputStream());
+        phase = "compiler_invocation";
         try (StandardJavaFileManager manager = compiler.getStandardFileManager(collector, Locale.ROOT,
                 StandardCharsets.UTF_8)) {
             Iterable<? extends JavaFileObject> units = manager.getJavaFileObjects(instrumentation, activity);
@@ -187,6 +194,7 @@ public final class RealAndroidJavacDiagnosticProbe {
             }
         }
 
+        phase = "diagnostic_collection";
         List<String> visible = new ArrayList<>();
         boolean[] candidates = new boolean[3];
         long total = 0;
@@ -209,6 +217,7 @@ public final class RealAndroidJavacDiagnosticProbe {
                 suppressed = cappedIncrement(suppressed);
             }
         }
+        phase = "safe_output";
         System.out.println("RESULT compile=" + (compiled ? "passed" : "failed")
                 + " diagnostics=" + countLabel(total) + " visible=" + visible.size()
                 + " suppressed=" + countLabel(suppressed));
@@ -222,16 +231,17 @@ public final class RealAndroidJavacDiagnosticProbe {
 
     public static void main(String[] args) {
         if (args.length != 5 || !("baseline".equals(args[4]) || "variant".equals(args[4]))) {
-            System.out.println("RESULT status=input_invalid");
+            System.out.println("RESULT status=diagnostic_experiment_failed phase=input_validation");
             System.exit(2);
         }
         try {
+            phase = "self_test";
             selfTest();
             run(Path.of(args[0]), Path.of(args[1]), Path.of(args[2]), Path.of(args[3]),
                     "baseline".equals(args[4]));
         } catch (Throwable failure) {
-            // Do not emit exception class, message, compiler text, or any input-derived value.
-            System.out.println("RESULT status=diagnostic_experiment_failed");
+            // Only the fixed phase marker escapes; never emit exception or compiler text.
+            System.out.println("RESULT status=diagnostic_experiment_failed phase=" + phase);
             System.exit(3);
         }
     }
