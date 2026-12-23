@@ -12,10 +12,13 @@ REPORT="$(printf "%s\n" "$OUT" | sed -n "s/^INSTRUMENTATION_RESULT: probe=//p" |
   if [[ "$RC" -eq 124 || "$RC" -eq 137 ]]; then REASON=instrumentation_timeout
   elif grep -qi "no devices/emulators found" <<<"$OUT"; then REASON=adb_no_device
   elif grep -qi "device offline" <<<"$OUT"; then REASON=adb_device_offline
-  elif grep -qi "INSTRUMENTATION_FAILED" <<<"$OUT"; then REASON=instrumentation_start_failed
-  elif grep -qi "INSTRUMENTATION_STATUS_CODE: -1" <<<"$OUT"; then REASON=instrumentation_reported_failure
-  elif grep -Eqi "FATAL EXCEPTION|Process crashed|INSTRUMENTATION_ABORTED" <<<"$OUT"; then REASON=instrumentation_process_crash
   elif grep -qi "SecurityException" <<<"$OUT"; then REASON=instrumentation_security_exception
+  elif grep -Eqi "ClassNotFoundException|NoClassDefFoundError" <<<"$OUT"; then REASON=instrumentation_class_not_found
+  elif grep -Eqi "Unable to find instrumentation|instrumentation info.*not found|class .* not found" <<<"$OUT"; then REASON=instrumentation_component_not_found
+  elif grep -Eqi "FATAL EXCEPTION|Process crashed|INSTRUMENTATION_ABORTED" <<<"$OUT"; then REASON=instrumentation_process_crash
+  elif grep -Eqi "Permission Denial|permission denied|not allowed" <<<"$OUT"; then REASON=instrumentation_permission_denied
+  elif grep -qi "INSTRUMENTATION_STATUS_CODE: -1" <<<"$OUT"; then REASON=instrumentation_reported_failure
+  elif grep -qi "INSTRUMENTATION_FAILED" <<<"$OUT"; then REASON=instrumentation_start_failed
   elif [[ -z "$OUT" ]]; then REASON=no_instrumentation_output
   else REASON=result_line_missing
   fi
@@ -24,4 +27,4 @@ REPORT="$(printf "%s\n" "$OUT" | sed -n "s/^INSTRUMENTATION_RESULT: probe=//p" |
   echo "::error title=Sanitized probe diagnosis::probe unavailable; exit=$RC; stage=$phase; reason=$REASON"
   exit 3
 fi; printf "RESULT %s\n" "$REPORT"; printf "%s\n" "$REPORT" > "$GITHUB_STEP_SUMMARY"; echo "Synthetic API 31 only; no trusted-display flag or app tasks on that display. Primary input and focus are measured before and after a public launch attempt. Virtual-display-specific input injection is not attempted because no public API exists in this test; no claim of cross-display input isolation. Not proof of Hands or physical device isolation." >> "$GITHUB_STEP_SUMMARY"
-if [[ "$RC" -ne 0 || "$REPORT" != *display_private=yes* || "$REPORT" != *id_valid=yes* || "$REPORT" != *focus_before=yes* || "$REPORT" != *primary_input_before=delivered* || "$REPORT" != *launch_on_untrusted=denied* || "$REPORT" != *focus_after=yes* || "$REPORT" != *resumed_after=yes* || "$REPORT" != *primary_input_after=delivered* ]]; then echo "RESULT probe=failed_closed expectation_mismatch"; exit 5; fi
+if [[ "$RC" -ne 0 || "$REPORT" != *display_private=yes* || "$REPORT" != *id_valid=yes* || "$REPORT" != *focus_before=yes* || "$REPORT" != *primary_input_before=delivered* || "$REPORT" != *launch_on_untrusted=denied* || "$REPORT" != *focus_after=yes* || "$REPORT" != *resumed_after=yes* || "$REPORT" != *primary_input_after=delivered* ]]; then echo "RESULT probe=failed_closed expectation_mismatch"; echo "::error title=Sanitized probe report::$REPORT"; exit 5; fi
