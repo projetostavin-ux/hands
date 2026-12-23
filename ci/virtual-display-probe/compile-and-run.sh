@@ -25,9 +25,9 @@ import re,sys
 s=Path(sys.argv[1]).read_text()
 for root in sys.argv[2:]: s=s.replace(root+'/', '')
 s=re.sub(r'(?i)(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})','[REDACTED]',s)
-lines=s.splitlines()[:25]
-msg='\n'.join(x.replace('%','%25').replace('\r','%0D').replace('\n','%0A') for x in lines)
-print('::error title=Sanitized javac diagnostics::'+msg)
+for line in s.splitlines()[:25]:
+    line=line.replace('%','%25').replace('\r','%0D')
+    print('::error title=Sanitized javac diagnostic::'+line)
 PY
   exit 3
 fi
