@@ -89,7 +89,8 @@ jobs:
           emulator-boot-timeout: 600
           disable-animations: true
           script: |
-            set -euo pipefail
+            # android-emulator-runner executes this script with /usr/bin/sh (dash), not bash.
+            set -eu
             mkdir -p "$RUNNER_TEMP/hands-smoke"
             APK="$GITHUB_WORKSPACE/hands-app/build/outputs/apk/debug/hands-app-debug.apk"
             test -s "$APK"
