@@ -33,19 +33,34 @@ def count_value(value: str) -> int:
     return 25 if value == "24+" else int(value)
 
 
+def fail(reason: str, code: int) -> int:
+    # The reason is a call-site constant, never compiler or subprocess content.
+    allowed = {
+        "android31_unavailable", "source_prepare", "variant_transform_mismatch",
+        "collector_harness_compile", "collector_execution", "invalid_sanitized_summary",
+        "collector_self_test", "invalid_candidate_result", "invalid_visible_count",
+        "invalid_diagnostic_count", "invalid_sanitized_row", "out_of_range_position",
+        "output_not_sanitized",
+    }
+    if reason not in allowed:
+        reason = "invalid_experiment_state"
+    safe = f"RESULT experiment=failed reason={reason}"
+    print(f"::warning title=Javac differential status::{safe}")
+    print(safe)
+    return code
+
+
 def main() -> int:
     sdk = Path(os.environ.get("ANDROID_HOME", ""))
     android_jar = sdk / "platforms" / "android-31" / "android.jar"
     if not android_jar.is_file():
-        print("RESULT experiment=failed reason=android31_unavailable")
-        return 2
+        return fail("android31_unavailable", 2)
     with tempfile.TemporaryDirectory(prefix="vd-real-javac-") as temp_name:
         temp = Path(temp_name)
         baseline = temp / "baseline" / "sources"
         prep = run_quiet([sys.executable, str(PREPARE), str(baseline)])
         if prep.returncode != 0 or prep.stdout.splitlines() != ["RESULT source_prepare=passed"] or prep.stderr:
-            print("RESULT experiment=failed reason=source_prepare")
-            return 3
+            return fail("source_prepare", 3)
 
         variant = temp / "explicit-runnable" / "sources"
         variant.mkdir(parents=True)
@@ -55,8 +70,7 @@ def main() -> int:
                 original = "runOnMainSync(p::dismiss);"
                 replacement = "runOnMainSync(new Runnable(){public void run(){p.dismiss();}});"
                 if text.count(original) != 1:
-                    print("RESULT experiment=failed reason=variant_transform_mismatch")
-                    return 4
+                    return fail("variant_transform_mismatch", 4)
                 text = text.replace(original, replacement)
             (variant / name).write_text(text, encoding="utf-8")
 
@@ -65,8 +79,7 @@ def main() -> int:
         helper_compile = run_quiet(["javac", "-proc:none", "-encoding", "UTF-8", "-d",
                                     str(helper_classes), str(HARNESS)])
         if helper_compile.returncode != 0 or helper_compile.stdout or helper_compile.stderr:
-            print("RESULT experiment=failed reason=collector_harness_compile")
-            return 5
+            return fail("collector_harness_compile", 5)
 
         safe_cases = []
         for case, sources, mode in (("baseline", baseline, "baseline"),
@@ -77,20 +90,17 @@ def main() -> int:
                     str(sources / "ProbeActivity.java"), str(android_jar), str(classes), mode]
             result = run_quiet(args)
             if result.returncode != 0 or result.stderr:
-                print("RESULT experiment=failed reason=collector_execution")
-                return 6
+                return fail("collector_execution", 6)
             raw_lines = result.stdout.splitlines()
             if not raw_lines or HEADER.fullmatch(raw_lines[0]) is None:
-                print("RESULT experiment=failed reason=invalid_sanitized_summary")
-                return 7
+                return fail("invalid_sanitized_summary", 7)
             index = 1
             candidate_lines = []
             if case == "baseline":
                 candidate_lines = raw_lines[index:index + 3]
                 if len(candidate_lines) != 3 or [CANDIDATE.fullmatch(x).group(1)
                         if CANDIDATE.fullmatch(x) else None for x in candidate_lines] != ["c1", "c2", "c3"]:
-                    print("RESULT experiment=failed reason=invalid_candidate_result")
-                    return 8
+                    return fail("invalid_candidate_result", 8)
                 index += 3
             rows = raw_lines[index:]
             header_match = HEADER.fullmatch(raw_lines[0])
@@ -98,14 +108,11 @@ def main() -> int:
             total_count = count_value(header_match.group(2))
             suppressed_count = count_value(header_match.group(4))
             if len(rows) != visible_count or len(rows) > 24:
-                print("RESULT experiment=failed reason=invalid_visible_count")
-                return 9
+                return fail("invalid_visible_count", 9)
             if total_count != 25 and total_count != visible_count + suppressed_count:
-                print("RESULT experiment=failed reason=invalid_diagnostic_count")
-                return 9
+                return fail("invalid_diagnostic_count", 9)
             if total_count == 25 and visible_count + suppressed_count < 25:
-                print("RESULT experiment=failed reason=invalid_diagnostic_count")
-                return 9
+                return fail("invalid_diagnostic_count", 9)
             safe_sources = {
                 "ProbeInstrumentation.java": sources / "ProbeInstrumentation.java",
                 "ProbeActivity.java": sources / "ProbeActivity.java",
@@ -113,21 +120,18 @@ def main() -> int:
             for row in rows:
                 match = ROW.fullmatch(row)
                 if match is None:
-                    print("RESULT experiment=failed reason=invalid_sanitized_row")
-                    return 10
+                    return fail("invalid_sanitized_row", 10)
                 label, line_text, column_text, _category = match.groups()
                 source_lines = safe_sources[label].read_text(encoding="utf-8").splitlines()
                 line_number, column_number = int(line_text), int(column_text)
                 if line_number > len(source_lines) or column_number > len(source_lines[line_number - 1]):
-                    print("RESULT experiment=failed reason=out_of_range_position")
-                    return 11
+                    return fail("out_of_range_position", 11)
             allowed_output = [raw_lines[0], *candidate_lines, *rows]
             for forbidden in (str(HERE.parent.parent), "compiler.err.", "cannot find symbol",
                               "ActivityManager", "FLAG_PRIVATE", "PRIVATE_SENTINEL", "::error",
                               "LambdaMetafactory", "dismiss", "p::"):
                 if any(forbidden in line for line in allowed_output):
-                    print("RESULT experiment=failed reason=output_not_sanitized")
-                    return 12
+                    return fail("output_not_sanitized", 12)
             safe_cases.append((case, raw_lines[0], candidate_lines, rows))
 
         # Publish only after both compiler runs passed strict format/source-position validation.
