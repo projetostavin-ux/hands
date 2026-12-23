@@ -35,8 +35,9 @@ class RealDiagnosticsTests(unittest.TestCase):
         self.repo = self.base / "repo"
         self.ci = self.repo / "ci" / "virtual-display-probe"
         self.ci.mkdir(parents=True)
-        for name in ("compile-and-run.sh", "run-probe.sh", "ProbeInstrumentation.java",
-                     "ProbeActivity.java", "AndroidManifest.xml"):
+        for name in ("compile-and-run.sh", "sanitized-run.sh", "javac-symbol-diagnostic.py",
+                     "run-probe.sh", "ProbeInstrumentation.java", "ProbeActivity.java",
+                     "AndroidManifest.xml"):
             shutil.copy2(HERE / name, self.ci / name)
         self.temp = self.base / "runner-temp"
         self.temp.mkdir()
@@ -92,6 +93,61 @@ class RealDiagnosticsTests(unittest.TestCase):
         proc = self.run_script(self.ci / "compile-and-run.sh")
         self.assertEqual(proc.returncode, 2, proc.stderr)
         self.assertEqual(self.status(), "stage=source_prepare rc=2 reason=source_transform_mismatch detail=source_transform_mismatch\n")
+
+    def test_sanitized_javac_symbols_end_to_end_allowlist_and_unknown(self):
+        self.add_build_tools()
+        diagnostic = (
+            "/private/PRIVATE_PATH_SENTINEL/ProbeInstrumentation.java:417: error: cannot find symbol\n"
+            "  symbol: method isActivityStartAllowedOnDisplay(Context,int,Intent)\n"
+            "  location: variable am of type ActivityManager\n"
+            "  symbol: variable FLAG_PRIVATE\n"
+            "  symbol: variable PRIVATE_SENTINEL_9f4d3a\n"
+        )
+        executable(self.bin / "javac", "cat >&2 <<'DIAG'\n" + diagnostic + "DIAG\nexit 1\n")
+
+        proc = self.run_script(self.ci / "sanitized-run.sh")
+        expected = ("stage=compilation rc=3 reason=javac_symbol "
+                    "detail=javac_symbol_activity_start_allowed_on_display_and_private_display_flag_and_unknown")
+        state = (self.temp / "vdprobe-sanitized-state").read_text()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(state, expected + "\n", proc.stdout + proc.stderr)
+        self.assertIn("RESULT " + expected, proc.stdout)
+        for secret in ("PRIVATE_PATH_SENTINEL", "PRIVATE_SENTINEL_9f4d3a", ":417", "ActivityManager"):
+            self.assertNotIn(secret, proc.stdout + proc.stderr + state)
+        self.assertFalse((self.temp / "vdprobe-private-output").exists())
+        self.assertFalse((self.temp / "vdprobe-phase-status").exists())
+        self.assertFalse((self.temp / "vdprobe-diagnostics" / "javac.log").exists())
+
+    def test_sanitized_second_compile_uses_allowlist_and_cleans_raw_log(self):
+        self.add_build_tools()
+        counter = self.temp / "javac-count"
+        diagnostic = (
+            "/private/SECOND_PATH_SENTINEL/ProbeInstrumentation.java:902: error: cannot find symbol\n"
+            "  symbol: method setLaunchDisplayId(int)\n"
+            "  location: variable options of type ActivityOptions\n"
+            "  symbol: variable SECOND_SENTINEL_7c21\n"
+        )
+        javac = (
+            f"count=0; [[ ! -f {str(counter)!r} ]] || count=$(< {str(counter)!r}); "
+            f"count=$((count+1)); printf '%s' \"$count\" > {str(counter)!r}; "
+            "if [[ $count -eq 1 ]]; then exit 0; fi\n"
+            "cat >&2 <<'DIAG'\n" + diagnostic + "DIAG\nexit 1\n"
+        )
+        executable(self.bin / "javac", javac)
+
+        proc = self.run_script(self.ci / "sanitized-run.sh")
+        state = (self.temp / "vdprobe-sanitized-state").read_text()
+        expected = ("stage=compilation rc=3 reason=javac_symbol "
+                    "detail=javac_symbol_launch_display_id_and_unknown")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(counter.read_text(), "2")
+        self.assertEqual(state, expected + "\n", proc.stdout + proc.stderr)
+        self.assertIn("RESULT " + expected, proc.stdout)
+        for secret in ("SECOND_PATH_SENTINEL", "SECOND_SENTINEL_7c21", ":902", "ActivityOptions"):
+            self.assertNotIn(secret, proc.stdout + proc.stderr + state)
+        self.assertFalse((self.temp / "vd-probe-build" / "javac.log").exists())
+        self.assertFalse((self.temp / "vdprobe-private-output").exists())
+        self.assertFalse((self.temp / "vdprobe-phase-status").exists())
 
     def test_compile_passes_transform_then_probe_stub(self):
         self.add_build_tools()
