@@ -23,7 +23,7 @@ done
   -M "$ROOT/AndroidManifest.xml" -I "$ANDROID_JAR" -F "$BUILD/unsigned.apk"
 phase=javac
 if ! javac -source 8 -target 8 -bootclasspath "$ANDROID_JAR" \
-  -d "$BUILD/classes" "$ROOT/ProbeInstrumentation.java" 2>"$BUILD/javac.log"; then
+  -d "$BUILD/classes" "$ROOT/ProbeInstrumentation.java" "$ROOT/ProbeActivity.java" 2>"$BUILD/javac.log"; then
   DIAG="$(sed -n 's/^[[:space:]]*\(.*error:.*\)$/\1/p' "$BUILD/javac.log" | head -n 1 | tr -cd '[:alnum:] _.,():<>-')"
   echo "::error title=Probe compile::$DIAG"
   exit 3
@@ -42,12 +42,16 @@ keytool -genkeypair -noprompt -keystore "$BUILD/probe.keystore" \
 adb install -t "$BUILD/probe.apk" >/dev/null 2>&1
 
 phase=instrumentation
+adb logcat -b crash -c >/dev/null 2>&1 || true
 set +e
 OUT="$(timeout 120s adb shell am instrument -w "$PACKAGE/.ProbeInstrumentation" 2>"$BUILD/instrumentation.stderr")"
 RC=$?
 set -e
 REPORT="$(printf '%s\n' "$OUT" | sed -n 's/^INSTRUMENTATION_RESULT: probe=//p' | head -n 1)"
 if [[ -z "$REPORT" ]]; then
+ CHECKPOINT="$(printf '%s\n' "$OUT" | sed -nE 's/^INSTRUMENTATION_STATUS: checkpoint=(entered_probe|primary_preflight|before_primary_start|after_primary_start|before_virtual_display|display_verified_private|presentation_show_returned|secondary_preflight|before_secondary_start)$/\1/p' | tail -n 1)"
+ CHECKPOINT="${CHECKPOINT:-none_observed}"
+ echo "::notice title=Last synthetic checkpoint::$CHECKPOINT"
  SIGNALS="$OUT$(cat "$BUILD/instrumentation.stderr" 2>/dev/null || true)"
  if [[ "$RC" -eq 124 ]]; then DIAG=timeout
  elif grep -Eiq 'FATAL EXCEPTION: main|Exception in (onCreate|onStart)|AndroidRuntime.*FATAL EXCEPTION' <<< "$SIGNALS"; then DIAG=main_thread_exception
@@ -79,7 +83,7 @@ fi
 printf 'RESULT %s\n' "$REPORT"
 printf 'RESULT instrumentation_exit=%s\n' "$RC"
 printf '%s\n' "$REPORT" > "$GITHUB_STEP_SUMMARY"
-echo 'API 31 result: the synthetic app-owned Presentation window was shown on an app-owned private virtual display. The public preflight was rechecked for exactly one own synthetic Activity; the probe starts it only if preflight allows, then checks lifecycle/display and primary sentinel focus.' >> "$GITHUB_STEP_SUMMARY"
+echo 'Read the report above for the actual synthetic API 31 result.' >> "$GITHUB_STEP_SUMMARY"
 echo 'A Presentation is a window, not an ActivityRecord. No other app, privileged API, root, injected input, or real device is involved.' >> "$GITHUB_STEP_SUMMARY"
 if [[ "$RC" -ne 0 || "$REPORT" != *'created=yes'* || "$REPORT" != *'private=yes'* || \
       "$REPORT" != *'presentation_shown=yes'* || "$REPORT" != *'preflight_before=allowed'* || \
