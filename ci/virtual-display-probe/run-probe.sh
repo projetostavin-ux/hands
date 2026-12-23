@@ -5,14 +5,20 @@ BUILD="$RUNNER_TEMP/vd-diagnose-build"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 PACKAGE="org.projetostavin.vdprobe"
 phase=environment
-trap 'rc=$?; echo "::error title=Probe phase::stage=$phase code=$rc"' ERR
+fail() {
+  local category="$1" code="${2:-2}"
+  echo "::error title=Probe failure::$phase:$category"
+  echo "RESULT runner_diag=$category"
+  exit "$code"
+}
+trap 'rc=$?; echo "::error title=Probe phase::stage=$phase category=unexpected_shell_failure"; echo "RESULT runner_diag=stage_${phase}_unexpected"' ERR
 mkdir -p "$BUILD/classes" "$BUILD/dex"
-if [[ -z "$SDK" || ! -s "$SDK/platforms/android-31/android.jar" ]]; then echo 'RESULT runner_diag=sdk_api31_missing'; exit 2; fi
+if [[ -z "$SDK" || ! -s "$SDK/platforms/android-31/android.jar" ]]; then fail sdk_api31_missing; fi
 ANDROID_JAR="$SDK/platforms/android-31/android.jar"
 BT="$(find "$SDK/build-tools" -mindepth 1 -maxdepth 1 -type d -print | sort -V | tail -n 1)"
-for tool in aapt d8 apksigner; do [[ -x "$BT/$tool" ]] || { echo 'RESULT runner_diag=build_tools_missing'; exit 2; }; done
+for tool in aapt d8 apksigner; do [[ -x "$BT/$tool" ]] || fail build_tools_missing; done
 phase=manifest
-if ! "$BT/aapt" package -f --min-sdk-version 31 --target-sdk-version 31 -M "$ROOT/AndroidManifest.xml" -I "$ANDROID_JAR" -F "$BUILD/unsigned.apk" >/dev/null 2>&1; then echo 'RESULT runner_diag=manifest_invalid'; exit 2; fi
+if ! "$BT/aapt" package -f --min-sdk-version 31 --target-sdk-version 31 -M "$ROOT/AndroidManifest.xml" -I "$ANDROID_JAR" -F "$BUILD/unsigned.apk" >/dev/null 2>&1; then fail manifest_invalid; fi
 phase=javac
 set +e
 JOUT="$(javac -source 8 -target 8 -bootclasspath "$ANDROID_JAR" -d "$BUILD/classes" "$ROOT/ProbeInstrumentation.java" "$ROOT/ProbeActivity.java" 2>&1)"
