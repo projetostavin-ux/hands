@@ -14,7 +14,7 @@ record_failure() {
     environment:android_sdk_api31_missing) reason=android_sdk_api31_missing ;;
     environment:build_tools_missing) reason=build_tools_missing ;;
     source_prepare:source_transform_mismatch) reason=source_transform_mismatch ;;
-    compilation:javac_symbol) reason=javac_symbol ;;
+    compilation:javac_symbol|compilation:javac_symbol_*) reason=javac_symbol ;;
     compilation:javac_missing_type) reason=javac_missing_type ;;
     compilation:javac_type_mismatch) reason=javac_type_mismatch ;;
     compilation:javac_syntax) reason=javac_syntax ;;
@@ -84,17 +84,20 @@ fi
 phase=compilation
 detail=none
 if ! javac -source 8 -target 8 -bootclasspath "$SDK/platforms/android-31/android.jar" -d "$BUILD/classes" "$SRC" "$ROOT/ci/virtual-display-probe/ProbeActivity.java" 2>"$BUILD/javac.log"; then
-  detail="$(python3 - "$BUILD/javac.log" <<'PY'
+  detail="$(python3 - "$BUILD/javac.log" "$ROOT/ci/virtual-display-probe/javac-symbol-diagnostic.py" <<'PY'
 from pathlib import Path
-import sys
+import runpy, sys
 s=Path(sys.argv[1]).read_text(errors='replace')
-if 'cannot find symbol' in s: print('javac_symbol')
+if 'cannot find symbol' in s:
+    namespace=runpy.run_path(sys.argv[2])
+    print(namespace['classify_text'](s))
 elif 'does not exist' in s: print('javac_missing_type')
 elif 'incompatible types' in s: print('javac_type_mismatch')
 elif 'expected' in s or 'illegal start' in s: print('javac_syntax')
 else: print('javac_other')
 PY
 )"
+  rm -f "$BUILD/javac.log"
   exit 3
 fi
 phase=probe
