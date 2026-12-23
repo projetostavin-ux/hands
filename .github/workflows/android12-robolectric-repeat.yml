@@ -1,8 +1,9 @@
 name: Android 12 Robolectric repeat probe
 on:
   push:
-    branches: [exp/android12-robolectric-repeat-20261223]
+    branches: [exp/android12-integrity-owned-20261223]
     paths: [".github/workflows/android12-robolectric-repeat.yml"]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -50,7 +51,7 @@ jobs:
             result=$?
             set -e
             set +e
-            python3 - "$iteration" "$result" <<'PY'
+            python3 - "$iteration" "$result" <<PY
           import glob, re, sys, xml.etree.ElementTree as ET
           iteration, gradle_rc = sys.argv[1], int(sys.argv[2])
           cases = []
@@ -75,12 +76,12 @@ jobs:
                   message = failure.get("message", "").splitlines()[0][:300]
                   kind = failure.get("type", "failure")[:80]
                   frames = [line.strip() for line in (failure.text or "").splitlines()
-                            if re.search(r"at (app\.hermes\.hands|org\.junit\.)", line)][:4]
+                            if re.search(r"at (app\\.hermes\\.hands|org\\.junit\\.)", line)][:4]
                   name = case.get("name", "")
                   stack = " | ".join(frames)
                   detail = "iteration " + iteration + "; test=" + name + "; type=" + kind + "; assertion=" + message + "; stack=" + stack
-                  detail = re.sub(r"[^A-Za-z0-9_.$\[\]:,=<>!() -]", "?", detail)
-                  detail = detail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                  detail = re.sub(r"[^A-Za-z0-9_.$\\[\\]:,=<>!() -]", "?", detail)
+                  detail = detail.replace("%", "%25").replace("\\r", "%0D").replace("\\n", "%0A")
                   print("::error title=Sanitized JUnit assertion::" + detail)
                   errors += 1
           if gradle_rc != 0 and not errors:
