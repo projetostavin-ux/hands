@@ -8,6 +8,10 @@ on:
       - exp/vd-javac-sanitized-20261223
     paths:
       - .github/workflows/vd-javac-sanitized.yml
+      - ci/virtual-display-probe/javac-symbol-diagnostic.py
+      - ci/virtual-display-probe/test-real-diagnostics.py
+      - ci/virtual-display-probe/test-javac-symbol-candidates.py
+      - ci/virtual-display-probe/fixtures/javac-symbol-candidates.txt
 
 permissions:
   contents: read
@@ -21,6 +25,9 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
+
+      - name: Test fixed javac aliases without Android
+        run: python3 ci/virtual-display-probe/test-javac-symbol-candidates.py
 
       - name: Set up pinned Java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
