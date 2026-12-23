@@ -1,7 +1,7 @@
 package org.projetostavin.presentationprobe;
 import android.app.Activity; import android.app.Instrumentation; import android.app.Presentation; import android.content.Context; import android.graphics.PixelFormat; import android.hardware.display.DisplayManager; import android.hardware.display.VirtualDisplay; import android.media.ImageReader; import android.os.Bundle; import android.os.SystemClock; import android.view.Display; import android.view.Gravity; import android.widget.TextView;
 public final class ProbeInstrumentation extends Instrumentation {
- public void onCreate(Bundle b){super.onCreate();start();}
+ public void onCreate(Bundle b){super.onCreate(b);start();}
  public void onStart(){super.onStart();Bundle b=new Bundle();b.putString("probe",probe());finish(Activity.RESULT_OK,b);}
  private String yn(Boolean v){return v==null?"unknown":(v?"yes":"no");}
  private String probe(){String creation="not_attempted",shown="not_attempted";Boolean before=null,after=null;int displayId=-1;ImageReader reader=null;VirtualDisplay vd=null;Presentation p=null;SentinelActivity sentinel=null;
