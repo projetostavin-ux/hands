@@ -13,6 +13,8 @@ record_failure() {
   case "$phase:$detail" in
     environment:android_sdk_api31_missing) reason=android_sdk_api31_missing ;;
     environment:build_tools_missing) reason=build_tools_missing ;;
+    environment:lambda_stubs_missing) reason=lambda_stubs_missing ;;
+    environment:invalid_compile_only_mode) reason=invalid_compile_only_mode ;;
     source_prepare:source_transform_mismatch) reason=source_transform_mismatch ;;
     compilation:javac_symbol|compilation:javac_symbol_*) reason=javac_symbol ;;
     compilation:javac_missing_type) reason=javac_missing_type ;;
@@ -33,6 +35,11 @@ on_exit() {
   fi
 }
 trap on_exit EXIT
+COMPILE_ONLY="${VDPROBE_COMPILE_ONLY:-0}"
+if [[ "$COMPILE_ONLY" != 0 && "$COMPILE_ONLY" != 1 ]]; then
+  detail=invalid_compile_only_mode
+  exit 2
+fi
 mkdir -p "$BUILD/classes"
 if [[ -z "$SDK" || ! -s "$SDK/platforms/android-31/android.jar" ]]; then
   detail=android_sdk_api31_missing
@@ -49,9 +56,13 @@ if [[ -d "$SDK/build-tools" ]]; then
     BT=""
   fi
 fi
-for tool in aapt d8 apksigner; do
-  if [[ -z "$BT" || ! -x "$BT/$tool" ]]; then detail=build_tools_missing; exit 2; fi
-done
+LAMBDA_STUBS="$BT/core-lambda-stubs.jar"
+if [[ -z "$BT" || ! -s "$LAMBDA_STUBS" ]]; then detail=lambda_stubs_missing; exit 2; fi
+if [[ "$COMPILE_ONLY" != 1 ]]; then
+  for tool in aapt d8 apksigner; do
+    if [[ -z "$BT" || ! -x "$BT/$tool" ]]; then detail=build_tools_missing; exit 2; fi
+  done
+fi
 phase=source_prepare
 detail=none
 if ! python3 - "$SRC" "$MANIFEST" <<'PY'
@@ -83,7 +94,7 @@ then
 fi
 phase=compilation
 detail=none
-if ! javac -source 8 -target 8 -bootclasspath "$SDK/platforms/android-31/android.jar" -d "$BUILD/classes" "$SRC" "$ROOT/ci/virtual-display-probe/ProbeActivity.java" 2>"$BUILD/javac.log"; then
+if ! javac -source 8 -target 8 -bootclasspath "$SDK/platforms/android-31/android.jar:$LAMBDA_STUBS" -d "$BUILD/classes" "$SRC" "$ROOT/ci/virtual-display-probe/ProbeActivity.java" 2>"$BUILD/javac.log"; then
   detail="$(python3 - "$BUILD/javac.log" "$ROOT/ci/virtual-display-probe/javac-symbol-diagnostic.py" <<'PY'
 from pathlib import Path
 import runpy, sys
@@ -99,6 +110,11 @@ PY
 )"
   rm -f "$BUILD/javac.log"
   exit 3
+fi
+rm -f "$BUILD/javac.log"
+if [[ "$COMPILE_ONLY" == 1 ]]; then
+  printf '%s\n' 'RESULT stage=compilation rc=0 mode=compile_only'
+  exit 0
 fi
 phase=probe
 detail=none
