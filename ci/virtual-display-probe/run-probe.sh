@@ -43,19 +43,23 @@ adb install -t "$BUILD/probe.apk" >/dev/null 2>&1
 
 phase=instrumentation
 set +e
-OUT="$(timeout 120s adb shell am instrument -w "$PACKAGE/.ProbeInstrumentation" 2>/dev/null)"
+OUT="$(timeout 120s adb shell am instrument -w "$PACKAGE/.ProbeInstrumentation" 2>"$BUILD/instrumentation.stderr")"
 RC=$?
 set -e
 REPORT="$(printf '%s\n' "$OUT" | sed -n 's/^INSTRUMENTATION_RESULT: probe=//p' | head -n 1)"
 if [[ -z "$REPORT" ]]; then
-  if [[ "$RC" -eq 124 ]]; then DIAG=timeout
-  elif [[ "$OUT" == *'FATAL EXCEPTION'* ]]; then DIAG=process_crash
-  elif [[ "$OUT" == *'Permission Denial'* ]]; then DIAG=permission_denial
-  elif [[ "$OUT" == *'INSTRUMENTATION_FAILED:'* ]]; then DIAG=runner_failed
-  elif [[ -z "$OUT" ]]; then DIAG=no_output
-  else DIAG=unclassified_failure; fi
-  echo "RESULT instrumentation_diag=$DIAG"
-  exit 4
+ SIGNALS="$OUT$(cat "$BUILD/instrumentation.stderr" 2>/dev/null || true)"
+ if [[ "$RC" -eq 124 ]]; then DIAG=timeout
+ elif grep -Eiq 'FATAL EXCEPTION: main|Exception in (onCreate|onStart)|AndroidRuntime.*FATAL EXCEPTION' <<< "$SIGNALS"; then DIAG=main_thread_exception
+ elif grep -Eiq 'ClassNotFoundException|NoClassDefFoundError|Unable to find class|Class .* not found' <<< "$SIGNALS"; then DIAG=class_not_found
+ elif grep -Eiq 'INSTRUMENTATION_FAILED:|Unable to find instrumentation|Instrumentation run failed|INSTRUMENTATION_ABORTED' <<< "$SIGNALS"; then DIAG=instrumentation_failure
+ elif grep -Eiq 'Permission Denial|SecurityException' <<< "$SIGNALS"; then DIAG=permission_denial
+ elif grep -Eiq 'FATAL EXCEPTION|Process .* has died|Process crashed' <<< "$SIGNALS"; then DIAG=process_crash
+ elif [[ -z "$SIGNALS" ]]; then DIAG=no_output
+ else DIAG=unclassified_failure; fi
+ echo "::error title=Probe diagnostic::$DIAG rc=$RC"
+ echo "RESULT instrumentation_diag=$DIAG rc=$RC"
+ exit 4
 fi
 
 REGEX='^created=(yes|no) private=(yes|no) display_id=-?[0-9]+ presentation_shown=(yes|no) preflight_before=(allowed|denied|error|not_run) preflight_after=(allowed|denied|error|not_run) launch=(not_attempted|preflight_denied_abort|start_returned|secondary_lifecycle_verified|lifecycle_or_display_mismatch|security_denied|runtime_rejected) primary_events=[[:alnum:]_+.-]+ primary_focus_before=(yes|no|unknown) primary_focus_after=(yes|no|unknown) secondary_events=[[:alnum:]_+.-]+ secondary_display=-?[0-9]+ secondary_task=-?[0-9]+ error=[a-z_]+ scope=synthetic_own_activity_no_input_no_privileged_api$'
