@@ -1,14 +1,79 @@
 package org.projetostavin.vdprobe;
-import android.app.Activity; import android.app.ActivityOptions; import android.app.Instrumentation; import android.content.Context; import android.content.Intent; import android.graphics.PixelFormat; import android.hardware.display.DisplayManager; import android.hardware.display.VirtualDisplay; import android.media.ImageReader; import android.os.Bundle; import android.os.SystemClock; import android.view.Display; import android.view.InputDevice; import android.view.MotionEvent; import android.view.Surface;
-/** API 31 synthetic-only test. No trusted-display flag or task launch on the virtual display. */
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Context;
+import android.graphics.PixelFormat;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.ImageReader;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.Display;
+
+/** API 31 synthetic observation only: create a private display, no launch or input injection. */
 public final class IsolationInstrumentation extends Instrumentation {
- @Override public void onCreate(Bundle b){super.onCreate(b);start();}
- @Override public void onStart(){super.onStart();Bundle r=new Bundle();r.putString("probe",probe());finish(Activity.RESULT_OK,r);}
- private String probe(){String launch="not_run",beforeTap="not_run",afterTap="not_run";boolean fb=false,fa=false,ra=false,pv=false,iv=false;ImageReader reader=null;VirtualDisplay vd=null;
- try{Intent i=new Intent(getTargetContext(),FocusSentinelActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP);startActivitySync(i);waitForIdleSync();SystemClock.sleep(250);fb=FocusSentinelActivity.windowFocused&&FocusSentinelActivity.resumed;int n=FocusSentinelActivity.touchUps;beforeTap=sendPrimaryTap()&&await(n+1)?"delivered":"not_delivered";
- DisplayManager dm=(DisplayManager)getTargetContext().getSystemService(Context.DISPLAY_SERVICE);reader=ImageReader.newInstance(160,120,PixelFormat.RGBA_8888,2);vd=dm.createVirtualDisplay("synthetic-untrusted-focus-input",160,120,120,reader.getSurface(),DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);if(vd!=null&&vd.getDisplay()!=null){Display d=vd.getDisplay();int id=d.getDisplayId();iv=id>Display.DEFAULT_DISPLAY;pv=(d.getFlags()&Display.FLAG_PRIVATE)!=0;if(iv){try{Intent c=new Intent(getTargetContext(),FocusSentinelActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_MULTIPLE_TASK);getTargetContext().startActivity(c,ActivityOptions.makeBasic().setLaunchDisplayId(id).toBundle());launch="accepted";}catch(SecurityException e){launch="denied";}catch(RuntimeException e){launch="rejected";}waitForIdleSync();SystemClock.sleep(400);fa=FocusSentinelActivity.windowFocused;ra=FocusSentinelActivity.resumed;int after=FocusSentinelActivity.touchUps;afterTap=sendPrimaryTap()&&await(after+1)?"delivered":"not_delivered";fa=fa&&FocusSentinelActivity.windowFocused;ra=ra&&FocusSentinelActivity.resumed;}}}
- catch(SecurityException e){if("not_run".equals(launch))launch="setup_denied";}catch(RuntimeException e){if("not_run".equals(launch))launch="setup_failed";}finally{if(vd!=null)try{vd.release();}catch(RuntimeException ignored){}if(reader!=null)try{reader.close();}catch(RuntimeException ignored){}}
- return "display_private="+yes(pv)+" id_valid="+yes(iv)+" focus_before="+yes(fb)+" primary_input_before="+beforeTap+" launch_on_untrusted="+launch+" focus_after="+yes(fa)+" resumed_after="+yes(ra)+" primary_input_after="+afterTap+" virtual_input=not_injected_public_api";}
- private boolean sendPrimaryTap(){long t=SystemClock.uptimeMillis();MotionEvent d=MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,60f,60f,0),u=MotionEvent.obtain(t,t+40,MotionEvent.ACTION_UP,60f,60f,0);try{d.setSource(InputDevice.SOURCE_TOUCHSCREEN);u.setSource(InputDevice.SOURCE_TOUCHSCREEN);sendPointerSync(d);sendPointerSync(u);return true;}finally{d.recycle();u.recycle();}}
- private static boolean await(int n){long e=SystemClock.uptimeMillis()+1500;while(SystemClock.uptimeMillis()<e){if(FocusSentinelActivity.touchUps>=n)return true;SystemClock.sleep(20);}return false;}private static String yes(boolean b){return b?"yes":"no";}
+    @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
+
+    @Override public void onStart() {
+        super.onStart();
+        Bundle result = new Bundle();
+        result.putString("probe", probe());
+        finish(Activity.RESULT_OK, result);
+    }
+
+    private String probe() {
+        String create = "not_attempted";
+        boolean focusBefore = false, focusAfter = false, resumedBefore = false, resumedAfter = false;
+        boolean idValid = false, isPrivate = false;
+        ImageReader reader = null;
+        VirtualDisplay vd = null;
+        FocusSentinelActivity sentinel = null;
+        try {
+            sentinel = (FocusSentinelActivity) startActivitySync(
+                    new android.content.Intent(getTargetContext(), FocusSentinelActivity.class)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+            waitForIdleSync();
+            SystemClock.sleep(250);
+            focusBefore = sentinel.isWindowFocused();
+            resumedBefore = sentinel.isResumedForProbe();
+            reader = ImageReader.newInstance(160, 120, PixelFormat.RGBA_8888, 2);
+            try {
+                DisplayManager dm = (DisplayManager) getTargetContext().getSystemService(Context.DISPLAY_SERVICE);
+                vd = dm.createVirtualDisplay("synthetic-untrusted-focus-observation", 160, 120, 120,
+                        reader.getSurface(), DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
+                if (vd == null) {
+                    create = "returned_null";
+                } else {
+                    create = "created";
+                    Display display = vd.getDisplay();
+                    if (display != null) {
+                        idValid = display.getDisplayId() != Display.DEFAULT_DISPLAY;
+                        isPrivate = (display.getFlags() & Display.FLAG_PRIVATE) != 0;
+                    }
+                }
+            } catch (SecurityException denied) {
+                create = "denied_security_exception";
+            } catch (RuntimeException failed) {
+                create = "failed_runtime_exception";
+            }
+            waitForIdleSync();
+            SystemClock.sleep(250);
+            focusAfter = sentinel.isWindowFocused();
+            resumedAfter = sentinel.isResumedForProbe();
+        } catch (SecurityException denied) {
+            if ("not_attempted".equals(create)) create = "setup_denied_security_exception";
+        } catch (RuntimeException failed) {
+            if ("not_attempted".equals(create)) create = "setup_failed_runtime_exception";
+        } finally {
+            if (vd != null) try { vd.release(); } catch (RuntimeException ignored) { }
+            if (reader != null) try { reader.close(); } catch (RuntimeException ignored) { }
+        }
+        return "display_create=" + create + " id_valid=" + yes(idValid) + " display_private=" + yes(isPrivate)
+                + " focus_before=" + yes(focusBefore) + " resumed_before=" + yes(resumedBefore)
+                + " focus_after=" + yes(focusAfter) + " resumed_after=" + yes(resumedAfter)
+                + " launch=not_attempted input=not_injected cross_display_isolation=not_tested";
+    }
+
+    private static String yes(boolean value) { return value ? "yes" : "no"; }
 }
