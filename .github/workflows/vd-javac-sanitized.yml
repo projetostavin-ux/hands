@@ -1,4 +1,5 @@
 name: Sanitized virtual display javac-only check
+# Refresh the isolated compile-only check after sanitizer changes.
 
 on:
   push:
