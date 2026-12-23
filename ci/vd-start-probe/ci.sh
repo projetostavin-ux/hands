@@ -30,8 +30,20 @@ SM="$(command -v sdkmanager || true)"; if [[ -z "$SM" ]]; then for f in "$SDK"/c
 [[ -n "$SM" ]] || fail setup sdkmanager_unavailable
 SDKBIN="$(dirname "$SM")"; AVD="$SDKBIN/avdmanager"; if [[ ! -x "$AVD" ]]; then for f in "$SDK"/cmdline-tools/*/bin/avdmanager; do [[ -x "$f" ]] && AVD="$f" && SDKBIN="$(dirname "$f")"; done; fi
 [[ -x "$AVD" ]] || fail setup avdmanager_unavailable
-set +e; yes | "$SM" --sdk_root="$SDK" --licenses >"$LOG" 2>&1; LIC="${PIPESTATUS[1]}"; set -e
+# Keep the errexit mode unchanged around the pipeline; ERR must be disabled
+# until PIPESTATUS has been copied, otherwise expected producer SIGPIPE can trip it.
+trap - ERR
+set +e
+yes | "$SM" --sdk_root="$SDK" --licenses >"$LOG" 2>&1
+LIC_PIPESTATUS=("${PIPESTATUS[@]}")  # capture both statuses immediately
+set -e
+trap on_error ERR
+LIC_PRODUCER="${LIC_PIPESTATUS[0]:-125}"
+LIC="${LIC_PIPESTATUS[1]:-125}"
 [[ "$LIC" == 0 ]] || fail setup licenses_failed
+# GNU yes terminated by SIGPIPE is 128+SIGPIPE (141); reject every other
+# producer failure instead of treating it as an accepted early close.
+[[ "$LIC_PRODUCER" == 0 || "$LIC_PRODUCER" == 141 ]] || fail setup license_input_failed
 if ! "$SM" --sdk_root="$SDK" 'platforms;android-31' 'build-tools;35.0.0' 'platform-tools' 'emulator' 'system-images;android-31;google_apis;x86_64' >"$LOG" 2>&1; then fail setup sdk_install_failed; fi
 export PATH="$SDK/platform-tools:$SDK/emulator:$SDKBIN:$PATH"; ADB="$SDK/platform-tools/adb"; BT="$SDK/build-tools/35.0.0"; JAR="$SDK/platforms/android-31/android.jar"
 [[ -x "$ADB" && -s "$JAR" && -x "$BT/aapt" && -x "$BT/d8" && -x "$BT/apksigner" && -s "$BT/core-lambda-stubs.jar" ]] || fail setup inputs_missing
