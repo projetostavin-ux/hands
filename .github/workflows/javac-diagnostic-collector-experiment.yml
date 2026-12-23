@@ -1,0 +1,30 @@
+name: Synthetic javac DiagnosticCollector experiment
+
+on:
+  push:
+    branches:
+      - exp/vd-javac-sanitized-20261223
+    paths:
+      - .github/workflows/javac-diagnostic-collector-experiment.yml
+      - ci/virtual-display-probe/JavacDiagnosticCollectorProbe.java
+      - ci/virtual-display-probe/test-diagnostic-collector.py
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-javac-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Check out experimental branch
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Set up pinned JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Run synthetic compile-only privacy tests
+        run: python3 ci/virtual-display-probe/test-diagnostic-collector.py
