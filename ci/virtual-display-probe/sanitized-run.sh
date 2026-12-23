@@ -11,12 +11,27 @@ rm -f "$STATUS" "$STATE" "$REPORT" "$CAPTURE"
 export VDPROBE_STATUS_FILE="$STATUS"
 bash "$ROOT/ci/virtual-display-probe/compile-and-run.sh" >"$CAPTURE" 2>&1
 rc=$?
-python3 - "$CAPTURE" "$STATUS" "$STATE" "$REPORT" "$rc" <<'PY'
+python3 - "$CAPTURE" "$STATUS" "$STATE" "$REPORT" "$rc" "$ROOT/ci/virtual-display-probe/javac-symbol-diagnostic.py" <<'PY'
 from pathlib import Path
+import importlib.util
 import re
 import sys
 
 capture, status_path, state_path, report_path = map(Path, sys.argv[1:5])
+symbol_module = None
+try:
+    spec = importlib.util.spec_from_file_location('vdprobe_javac_symbols', sys.argv[6])
+    symbol_module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(symbol_module)
+except Exception:
+    symbol_module = None
+
+def valid_detail(stage_name, reason_name, value):
+    if value in details:
+        return True
+    return (stage_name == 'compilation' and reason_name == 'javac_symbol'
+            and symbol_module is not None and symbol_module.valid_detail(value))
+
 try:
     child_rc = max(0, min(255, int(sys.argv[5])))
 except Exception:
@@ -41,7 +56,7 @@ try:
                 'report': {'tool_failure','malformed_runtime_facts','malformed_instrumentation_report','required_marker_missing','primary_focus_not_preserved','secondary_display_mismatch','gate_or_lifecycle_mismatch'},
                 'probe': {'tool_failure','unclassified_script_failure'},
             }
-            if s in stages and r in reasons and r in allowed.get(s, set()) and d in details and 0 < c <= 255 and c == child_rc:
+            if s in stages and r in reasons and r in allowed.get(s, set()) and valid_detail(s, r, d) and 0 < c <= 255 and c == child_rc:
                 stage, result_rc, reason, detail = s, c, r, d
             else:
                 stage, result_rc, reason, detail = 'report', 1, 'unclassified_script_failure', 'none'
