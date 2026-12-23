@@ -19,7 +19,7 @@ for old,new in replacements:
 p.write_text(s)
 PY
 LOG="$BUILD/javac.log"
-if ! javac -source 8 -target 8 -bootclasspath "$SDK/platforms/android-31/android.jar" -d "$BUILD/classes" "$SRC" 2>"$LOG"; then
+if ! javac -source 8 -target 8 -bootclasspath "$SDK/platforms/android-31/android.jar" -d "$BUILD/classes" "$SRC" "$ROOT/ci/virtual-display-probe/ProbeActivity.java" 2>"$LOG"; then
   python3 - "$LOG" "$ROOT" "$SDK" <<'PY'
 from pathlib import Path
 import re,sys
