@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.projetostavin.vdprobe">
-    <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="31" />
-    <application android:label="Virtual display activity probe" android:debuggable="true">
-        <activity android:name=".ProbeActivity" android:exported="false" android:resizeableActivity="true" />
-    </application>
-    <instrumentation android:name=".ProbeInstrumentation" android:targetPackage="org.projetostavin.vdprobe" android:label="Virtual display activity probe" />
+ <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="31" />
+ <application android:label="Virtual display Activity probe" android:debuggable="true">
+  <activity android:name=".ProbeActivity" android:exported="false" android:resizeableActivity="true" />
+ </application>
+ <instrumentation android:name=".ProbeInstrumentation" android:targetPackage="org.projetostavin.vdprobe" android:label="Virtual display Activity probe instrumentation" />
 </manifest>
