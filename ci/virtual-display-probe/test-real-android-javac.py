@@ -23,6 +23,30 @@ HEADER = re.compile(
     rf"RESULT compile=(passed|failed) diagnostics={COUNT} "
     rf"visible={VISIBLE} suppressed={COUNT}"
 )
+JAVA_FAILURE = re.compile(
+    r"RESULT status=diagnostic_experiment_failed phase="
+    r"(input_validation|self_test|source_validation|output_prepare|source_read|"
+    r"compiler_setup|compiler_invocation|diagnostic_collection|safe_output)"
+)
+PHASES = {
+    "environment_check", "source_prepare", "variant_transform", "harness_compile",
+    "baseline_compile", "variant_compile", "output_validation", "summary_publish",
+    "java_input_validation", "java_self_test", "java_source_validation",
+    "java_output_prepare", "java_source_read", "java_compiler_setup",
+    "java_compiler_invocation", "java_diagnostic_collection", "java_safe_output",
+}
+REASONS = {
+    "android31_unavailable", "source_prepare", "variant_transform_mismatch",
+    "collector_harness_compile", "collector_execution", "invalid_sanitized_summary",
+    "invalid_candidate_result", "invalid_visible_count", "invalid_diagnostic_count",
+    "invalid_sanitized_row", "out_of_range_position", "output_not_sanitized",
+    "subprocess_timeout", "subprocess_start_failed", "python_exception",
+    "java_input_validation", "java_self_test", "java_source_validation",
+    "java_output_prepare", "java_source_read", "java_compiler_setup",
+    "java_compiler_invocation", "java_diagnostic_collection", "java_safe_output",
+    "collector_stderr",
+}
+CURRENT_PHASE = "environment_check"
 
 
 def run_quiet(args, timeout=60):
@@ -33,24 +57,57 @@ def count_value(value: str) -> int:
     return 25 if value == "24+" else int(value)
 
 
+def failure_line(phase: str, reason: str) -> str:
+    """Build a fixed-format public status using allowlisted labels only."""
+    safe_phase = phase if phase in PHASES else "environment_check"
+    safe_reason = reason if reason in REASONS else "python_exception"
+    return f"RESULT experiment=failed phase={safe_phase} reason={safe_reason}"
+
+
 def fail(reason: str, code: int) -> int:
-    # The reason is a call-site constant, never compiler or subprocess content.
-    allowed = {
-        "android31_unavailable", "source_prepare", "variant_transform_mismatch",
-        "collector_harness_compile", "collector_execution", "invalid_sanitized_summary",
-        "collector_self_test", "invalid_candidate_result", "invalid_visible_count",
-        "invalid_diagnostic_count", "invalid_sanitized_row", "out_of_range_position",
-        "output_not_sanitized",
-    }
-    if reason not in allowed:
-        reason = "invalid_experiment_state"
-    safe = f"RESULT experiment=failed reason={reason}"
+    safe = failure_line(CURRENT_PHASE, reason)
     print(f"::warning title=Javac differential status::{safe}")
     print(safe)
     return code
 
 
-def main() -> int:
+def failure_from_exception(exc: Exception) -> str:
+    """Map exception types to fixed labels; never stringify exception data."""
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return "subprocess_timeout"
+    if isinstance(exc, OSError):
+        return "subprocess_start_failed"
+    return "python_exception"
+
+
+def java_failure_reason(stdout: str, stderr: str, returncode: int):
+    """Accept only the exact fixed Java marker; reject all other process text."""
+    if stderr:
+        return "collector_stderr"
+    lines = stdout.splitlines()
+    if returncode == 0:
+        return None
+    if len(lines) != 1:
+        return "collector_execution"
+    match = JAVA_FAILURE.fullmatch(lines[0])
+    if match is None:
+        return "collector_execution"
+    return {
+        "input_validation": "java_input_validation",
+        "self_test": "java_self_test",
+        "source_validation": "java_source_validation",
+        "output_prepare": "java_output_prepare",
+        "source_read": "java_source_read",
+        "compiler_setup": "java_compiler_setup",
+        "compiler_invocation": "java_compiler_invocation",
+        "diagnostic_collection": "java_diagnostic_collection",
+        "safe_output": "java_safe_output",
+    }[match.group(1)]
+
+
+def main_inner() -> int:
+    global CURRENT_PHASE
+    CURRENT_PHASE = "environment_check"
     sdk = Path(os.environ.get("ANDROID_HOME", ""))
     android_jar = sdk / "platforms" / "android-31" / "android.jar"
     if not android_jar.is_file():
@@ -58,10 +115,12 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="vd-real-javac-") as temp_name:
         temp = Path(temp_name)
         baseline = temp / "baseline" / "sources"
+        CURRENT_PHASE = "source_prepare"
         prep = run_quiet([sys.executable, str(PREPARE), str(baseline)])
         if prep.returncode != 0 or prep.stdout.splitlines() != ["RESULT source_prepare=passed"] or prep.stderr:
             return fail("source_prepare", 3)
 
+        CURRENT_PHASE = "variant_transform"
         variant = temp / "explicit-runnable" / "sources"
         variant.mkdir(parents=True)
         for name in ("ProbeInstrumentation.java", "ProbeActivity.java"):
@@ -76,6 +135,7 @@ def main() -> int:
 
         helper_classes = temp / "helper-classes"
         helper_classes.mkdir()
+        CURRENT_PHASE = "harness_compile"
         helper_compile = run_quiet(["javac", "-proc:none", "-encoding", "UTF-8", "-d",
                                     str(helper_classes), str(HARNESS)])
         if helper_compile.returncode != 0 or helper_compile.stdout or helper_compile.stderr:
@@ -84,13 +144,16 @@ def main() -> int:
         safe_cases = []
         for case, sources, mode in (("baseline", baseline, "baseline"),
                                     ("explicit_runnable", variant, "variant")):
+            CURRENT_PHASE = "baseline_compile" if case == "baseline" else "variant_compile"
             classes = temp / (case + "-classes")
             args = ["java", "-cp", str(helper_classes), "RealAndroidJavacDiagnosticProbe",
                     str(sources / "ProbeInstrumentation.java"),
                     str(sources / "ProbeActivity.java"), str(android_jar), str(classes), mode]
             result = run_quiet(args)
-            if result.returncode != 0 or result.stderr:
-                return fail("collector_execution", 6)
+            java_reason = java_failure_reason(result.stdout, result.stderr, result.returncode)
+            if java_reason is not None:
+                return fail(java_reason, 6)
+            CURRENT_PHASE = "output_validation"
             raw_lines = result.stdout.splitlines()
             if not raw_lines or HEADER.fullmatch(raw_lines[0]) is None:
                 return fail("invalid_sanitized_summary", 7)
@@ -150,6 +213,7 @@ def main() -> int:
                             for line in (f"RESULT case={case}", header, *candidates, *rows))
         summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
         if summary_path:
+            CURRENT_PHASE = "summary_publish"
             with open(summary_path, "a", encoding="ascii") as summary:
                 summary.write("\n".join(safe_summary) + "\n")
         print("RESULT experiment=passed")
@@ -159,6 +223,14 @@ def main() -> int:
             for line in (*candidates, *rows):
                 print(line)
     return 0
+
+
+def main() -> int:
+    try:
+        return main_inner()
+    except Exception as exc:
+        # Never emit exception text, traceback, paths, commands, or captured output.
+        return fail(failure_from_exception(exc), 20)
 
 
 if __name__ == "__main__":
