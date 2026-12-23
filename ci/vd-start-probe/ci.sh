@@ -30,20 +30,28 @@ SM="$(command -v sdkmanager || true)"; if [[ -z "$SM" ]]; then for f in "$SDK"/c
 [[ -n "$SM" ]] || fail setup sdkmanager_unavailable
 SDKBIN="$(dirname "$SM")"; AVD="$SDKBIN/avdmanager"; if [[ ! -x "$AVD" ]]; then for f in "$SDK"/cmdline-tools/*/bin/avdmanager; do [[ -x "$f" ]] && AVD="$f" && SDKBIN="$(dirname "$f")"; done; fi
 [[ -x "$AVD" ]] || fail setup avdmanager_unavailable
-# Keep the errexit mode unchanged around the pipeline; ERR must be disabled
-# until PIPESTATUS has been copied, otherwise expected producer SIGPIPE can trip it.
+# diagnostic-only: report sanitized license pipeline codes, then always stop here.
+# Keep errexit unchanged around the pipeline; ERR must be disabled until PIPESTATUS
+# has been copied immediately, otherwise the producer status can be lost.
 trap - ERR
 set +e
-yes | "$SM" --sdk_root="$SDK" --licenses >"$LOG" 2>&1
-LIC_PIPESTATUS=("${PIPESTATUS[@]}")  # capture both statuses immediately
+yes 2>/dev/null | "$SM" --sdk_root="$SDK" --licenses >"$LOG" 2>&1
+LIC_PIPESTATUS=("${PIPESTATUS[@]}")
 set -e
 trap on_error ERR
-LIC_PRODUCER="${LIC_PIPESTATUS[0]:-125}"
-LIC="${LIC_PIPESTATUS[1]:-125}"
-[[ "$LIC" == 0 ]] || fail setup licenses_failed
-# GNU yes terminated by SIGPIPE is 128+SIGPIPE (141); reject every other
-# producer failure instead of treating it as an accepted early close.
-[[ "$LIC_PRODUCER" == 0 || "$LIC_PRODUCER" == 141 ]] || fail setup license_input_failed
+if [[ "${#LIC_PIPESTATUS[@]}" -ne 2 ]]; then fail setup license_status_invalid; fi
+LIC_PRODUCER="${LIC_PIPESTATUS[0]}"
+LIC_CONSUMER="${LIC_PIPESTATUS[1]}"
+for _license_rc in "$LIC_PRODUCER" "$LIC_CONSUMER"; do
+  [[ "$_license_rc" =~ ^(0|[1-9][0-9]{0,2})$ ]] || fail setup license_status_invalid
+  (( 10#$_license_rc <= 255 )) || fail setup license_status_invalid
+done
+LICENSE_CODES="license_producer_rc=$LIC_PRODUCER license_consumer_rc=$LIC_CONSUMER"
+printf '::notice title=SDK license diagnostic::%s\n' "$LICENSE_CODES"
+if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$LICENSE_CODES" >> "$GITHUB_STEP_SUMMARY"; fi
+# Preserve the original acceptance checks; never continue beyond this diagnostic.
+if [[ "$LIC_CONSUMER" != 0 || ( "$LIC_PRODUCER" != 0 && "$LIC_PRODUCER" != 141 ) ]]; then exit 1; fi
+exit 0
 if ! "$SM" --sdk_root="$SDK" 'platforms;android-31' 'build-tools;35.0.0' 'platform-tools' 'emulator' 'system-images;android-31;google_apis;x86_64' >"$LOG" 2>&1; then fail setup sdk_install_failed; fi
 export PATH="$SDK/platform-tools:$SDK/emulator:$SDKBIN:$PATH"; ADB="$SDK/platform-tools/adb"; BT="$SDK/build-tools/35.0.0"; JAR="$SDK/platforms/android-31/android.jar"
 [[ -x "$ADB" && -s "$JAR" && -x "$BT/aapt" && -x "$BT/d8" && -x "$BT/apksigner" && -s "$BT/core-lambda-stubs.jar" ]] || fail setup inputs_missing
