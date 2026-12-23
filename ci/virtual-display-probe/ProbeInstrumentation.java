@@ -34,7 +34,10 @@ public final class ProbeInstrumentation extends Instrumentation {
         finish(Activity.RESULT_OK, result);
     }
 
+    private void checkpoint(String stage) { Bundle b = new Bundle(); b.putString("checkpoint", stage); sendStatus(1, b); }
+
     private String runProbe() {
+        checkpoint("entered_probe");
         final Context context = getTargetContext();
         final ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
         final DisplayManager dm = (DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE);
@@ -50,6 +53,7 @@ public final class ProbeInstrumentation extends Instrumentation {
         Snap sentinel = Snap.empty(), secondary = Snap.empty();
         String primaryFocusBefore = "unknown", primaryFocusAfter = "unknown";
         try {
+            checkpoint("primary_preflight");
             preflightBefore = preflight(am, context, own, Display.DEFAULT_DISPLAY);
             if (!"allowed".equals(preflightBefore)) {
                 error = "primary_preflight_denied";
@@ -60,10 +64,13 @@ public final class ProbeInstrumentation extends Instrumentation {
             // The only Activity launched before the gate is this app's synthetic primary sentinel.
             Intent primary = new Intent(context, ProbeActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("role", "sentinel");
+            checkpoint("before_primary_start");
             startActivitySync(primary);
+            checkpoint("after_primary_start");
             sentinel = await("sentinel", WAIT_MS);
             primaryFocusBefore = sentinel.focus;
 
+            checkpoint("before_virtual_display");
             reader = ImageReader.newInstance(320, 240, PixelFormat.RGBA_8888, 3);
             vd = dm.createVirtualDisplay("presentation-activity-gate", 320, 240, 160,
                     reader.getSurface(), DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
@@ -85,6 +92,7 @@ public final class ProbeInstrumentation extends Instrumentation {
                         primaryFocusBefore, primaryFocusAfter, error);
             }
 
+            checkpoint("display_verified_private");
             final Display targetDisplay = display;
             final GatePresentation[] holder = new GatePresentation[1];
             runOnMainSync(new Runnable() {
@@ -93,6 +101,7 @@ public final class ProbeInstrumentation extends Instrumentation {
                     holder[0].show();
                 }
             });
+            checkpoint("presentation_show_returned");
             presentation = holder[0];
             presentationShown = awaitPresentation(presentation) ? "yes" : "no";
             if (!"yes".equals(presentationShown)) {
@@ -103,6 +112,7 @@ public final class ProbeInstrumentation extends Instrumentation {
             }
 
             // Recheck this one explicit own synthetic Activity. Never try a launch on denial.
+            checkpoint("secondary_preflight");
             preflightAfter = preflight(am, context, own, displayId);
             if (!"allowed".equals(preflightAfter)) {
                 launch = "preflight_denied_abort";
@@ -110,7 +120,8 @@ public final class ProbeInstrumentation extends Instrumentation {
                 try {
                     ActivityOptions options = ActivityOptions.makeBasic();
                     options.setLaunchDisplayId(displayId);
-                    context.startActivity(own, options.toBundle());
+                    checkpoint("before_secondary_start");
+            context.startActivity(own, options.toBundle());
                     launch = "start_returned";
                     secondary = await("secondary", WAIT_MS);
                     secondaryDisplay = Integer.toString(secondary.display);
@@ -202,25 +213,6 @@ final class GatePresentation extends Presentation {
                 WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT));
         setContentView(marker);
     }
-}
-
-final class ProbeActivity extends Activity {
-    @Override protected void onCreate(Bundle state) {
-        super.onCreate(state);
-        String role = getIntent().getStringExtra("role");
-        if (role == null) role = "unknown";
-        getWindow().getDecorView().setBackgroundColor(Color.rgb(30, 50, 90));
-        Telemetry.event(this, role, "created");
-    }
-    @Override protected void onStart() { super.onStart(); Telemetry.event(this, role(), "started"); }
-    @Override protected void onResume() { super.onResume(); Telemetry.event(this, role(), "resumed"); }
-    @Override public void onWindowFocusChanged(boolean hasFocus) {
-        super.onWindowFocusChanged(hasFocus);
-        Telemetry.focus(this, role(), hasFocus);
-    }
-    @Override protected void onPause() { Telemetry.event(this, role(), "paused"); super.onPause(); }
-    @Override protected void onDestroy() { Telemetry.event(this, role(), "destroyed"); super.onDestroy(); }
-    private String role() { String r = getIntent().getStringExtra("role"); return r == null ? "unknown" : r; }
 }
 
 final class Telemetry {
