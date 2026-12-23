@@ -41,6 +41,14 @@ if [[ -z "$REPORT" ]]; then if [[ $RC -eq 124 ]]; then d=timeout; elif [[ "$OUT"
 EXPECTED='^feature_secondary=(yes|no) uid_process=-?[0-9]+ uid_instrumentation=-?[0-9]+ uid_target=-?[0-9]+ uid_resolved=-?[0-9]+ uid_process_eq_instrumentation=(yes|no) uid_process_eq_target=(yes|no) uid_process_eq_resolved=(yes|no) context_relation=(same_uid|different_uid) resolved_activity=(match|missing|other|error) activity_enabled=(yes|no|unknown) activity_exported=(yes|no|unknown) activity_resizeable=(manifest_true|unknown) activity_flags=-?[0-9]+ preflight0_instrumentation=(allowed|denied|error) preflight0_target=(allowed|denied|error) created=(yes|no) private=(yes|no) virtual_display_id=-?[0-9]+ preflight_vd_instrumentation=(allowed|denied|error|not_run) preflight_vd_target=(allowed|denied|error|not_run) launch_result=(not_attempted|feature_unsupported|preflight_denied|uid_mismatch|display_not_private|start_returned|security_denied|runtime_rejected|callback_observed|callback_timeout) sentinel_callback=[a-z_+]+ sentinel_display_id=-?[0-9]+ sentinel_task_id=-?[0-9]+ secondary_callback=[a-z_+]+ secondary_display_id=-?[0-9]+ secondary_task_id=-?[0-9]+ display_id_match=(yes|no) trusted_flag=no special_permissions=none input=none error=(none|[a-z_]+)$'
 if [[ ! "$REPORT" =~ $EXPECTED ]]; then echo 'RESULT instrumentation_diag=report_schema_invalid'; exit 4; fi
 printf 'RESULT %s\n' "$REPORT"
+# Put the complete decision evidence in one short annotation before per-field notices.
+field() {
+  printf '%s\n' "$REPORT" | tr ' ' '\n' | awk -F= -v key="$1" '$1 == key { print $2; exit }'
+}
+callback=no
+[[ "$(field secondary_callback)" != none ]] && callback=yes
+summary="feature=$(field feature_secondary) same_uid=$(field context_relation) preflight_display0=$(field preflight0_target) preflight_target_display=$(field preflight_vd_target) launch=$(field launch_result) callback=$callback display_private_flag=$(field private)"
+echo "::notice title=API31 decision evidence::$summary"
 for token in $REPORT; do key="${token%%=*}"; value="${token#*=}"; echo "::notice title=API31 diagnostic::$key=$value"; done
 { echo '## API 31 private virtual-display diagnostics'; echo; echo "$REPORT"; echo; echo 'A denied target-context preflight is never followed by an Activity launch. UIDs are from the disposable emulator only; no permissions, trusted flags, or injected input.'; } >> "$GITHUB_STEP_SUMMARY"
 if [[ "$REPORT" == *'launch_result=preflight_denied'* ]]; then echo 'RESULT launch_guard=denied_not_attempted'; else echo 'RESULT launch_guard=preflight_respected'; fi
