@@ -57,6 +57,15 @@ if [[ -z "$REPORT" ]]; then
  elif grep -Eiq 'FATAL EXCEPTION|Process .* has died|Process crashed' <<< "$SIGNALS"; then DIAG=process_crash
  elif [[ -z "$SIGNALS" ]]; then DIAG=no_output
  else DIAG=unclassified_failure; fi
+ # Only fixed labels are exposed from this disposable emulator crash buffer.
+ CRASH="$(timeout 10s adb logcat -b crash -d 2>/dev/null || true)"
+ CRASH_KIND=other_or_unavailable
+ if grep -Fq 'android.view.WindowManager$InvalidDisplayException' <<< "$CRASH"; then CRASH_KIND=invalid_display
+ elif grep -Fq 'java.lang.NoClassDefFoundError' <<< "$CRASH"; then CRASH_KIND=missing_class
+ elif grep -Fq 'java.lang.SecurityException' <<< "$CRASH"; then CRASH_KIND=security_exception
+ elif grep -Fq 'java.lang.IllegalStateException' <<< "$CRASH"; then CRASH_KIND=illegal_state
+ fi
+ echo "::notice title=Sanitized crash classification::$CRASH_KIND"
  echo "::error title=Probe diagnostic::$DIAG rc=$RC"
  echo "RESULT instrumentation_diag=$DIAG rc=$RC"
  exit 4
