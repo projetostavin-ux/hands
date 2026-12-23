@@ -1,1 +1,1 @@
-test
+Synthetic API 31 Presentation probe only. Goal: test the public Presentation dialog with app-owned content on an app-owned private virtual display. It never launches an Activity on that display and never injects input. The primary-display activity is only a focus sentinel. A denial is reported without bypass. No privileged permissions, trusted displays, phone access, or user data.
