@@ -101,18 +101,23 @@ class RealDiagnosticsTests(unittest.TestCase):
             "  symbol: method isActivityStartAllowedOnDisplay(Context,int,Intent)\n"
             "  location: variable am of type ActivityManager\n"
             "  symbol: variable FLAG_PRIVATE\n"
+            "  symbol: method hasSystemFeature(String)\n"
             "  symbol: variable PRIVATE_SENTINEL_9f4d3a\n"
         )
         executable(self.bin / "javac", "cat >&2 <<'DIAG'\n" + diagnostic + "DIAG\nexit 1\n")
 
         proc = self.run_script(self.ci / "sanitized-run.sh")
+        import runpy
+        symbol_codes = runpy.run_path(str(self.ci / "javac-symbol-diagnostic.py"))["SYMBOL_CODES"]
+        safe_code = symbol_codes["hasSystemFeature"]
         expected = ("stage=compilation rc=3 reason=javac_symbol "
-                    "detail=javac_symbol_activity_start_allowed_on_display_and_private_display_flag_and_unknown")
+                    "detail=javac_symbol_activity_start_allowed_on_display_and_private_display_flag_and_"
+                    + safe_code + "_and_unknown")
         state = (self.temp / "vdprobe-sanitized-state").read_text()
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(state, expected + "\n", proc.stdout + proc.stderr)
         self.assertIn("RESULT " + expected, proc.stdout)
-        for secret in ("PRIVATE_PATH_SENTINEL", "PRIVATE_SENTINEL_9f4d3a", ":417", "ActivityManager"):
+        for secret in ("PRIVATE_PATH_SENTINEL", "PRIVATE_SENTINEL_9f4d3a", "hasSystemFeature", ":417", "ActivityManager"):
             self.assertNotIn(secret, proc.stdout + proc.stderr + state)
         self.assertFalse((self.temp / "vdprobe-private-output").exists())
         self.assertFalse((self.temp / "vdprobe-phase-status").exists())
