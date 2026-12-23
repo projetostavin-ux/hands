@@ -10,6 +10,7 @@ on:
       - ci/virtual-display-probe/AndroidManifest.xml
       - ci/virtual-display-probe/compile-and-run.sh
       - ci/virtual-display-probe/run-probe.sh
+      - ci/virtual-display-probe/prepare-real-javac-sources.py
       - ci/virtual-display-probe/javac-symbol-diagnostic.py
       - ci/virtual-display-probe/test-compile-only-mode.py
 
@@ -22,7 +23,7 @@ concurrency:
 
 jobs:
   compile-only:
-    if: ${{ github.run_number <= 3 }}
+    if: ${{ github.run_number <= 4 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -102,6 +103,15 @@ jobs:
           cp -a ci "$COPY/ci"
           VDPROBE_COMPILE_ONLY=1 GITHUB_WORKSPACE="$COPY" bash "$COPY/ci/virtual-display-probe/compile-and-run.sh"
 
-      - name: Compile original source through direct run-probe entry point only
+      - name: Compile transformed source through direct run-probe entry point only
         shell: bash
-        run: VDPROBE_COMPILE_ONLY=1 bash ci/virtual-display-probe/run-probe.sh
+        run: |
+          set -euo pipefail
+          COPY="$RUNNER_TEMP/run-probe-worktree"
+          PREP="$RUNNER_TEMP/run-probe-prepared-sources"
+          mkdir -p "$COPY"
+          cp -a ci "$COPY/ci"
+          python3 "$COPY/ci/virtual-display-probe/prepare-real-javac-sources.py" "$PREP"
+          cp "$PREP/ProbeInstrumentation.java" "$COPY/ci/virtual-display-probe/"
+          cp "$PREP/ProbeActivity.java" "$COPY/ci/virtual-display-probe/"
+          VDPROBE_COMPILE_ONLY=1 bash "$COPY/ci/virtual-display-probe/run-probe.sh"
