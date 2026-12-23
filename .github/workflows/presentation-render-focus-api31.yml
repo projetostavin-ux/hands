@@ -1,0 +1,32 @@
+name: API 31 Presentation pixels and focus probe
+on:
+  push:
+    branches: [exp/presentation-render-focus-api31-20261223]
+    paths:
+      - .github/workflows/presentation-render-focus-api31.yml
+      - ci/presentation-own-content-probe/**
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Require KVM
+        run: sudo chmod a+rw /dev/kvm && test -r /dev/kvm && test -w /dev/kvm
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 31
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: true
+          script: bash ci/presentation-own-content-probe/run-probe.sh
