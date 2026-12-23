@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.projetostavin.publicvddiag">
+ <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="31"/>
+ <application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="Synthetic VD diagnostic">
+  <activity android:name=".SentinelActivity" android:exported="true"/>
+  <activity android:name=".TargetActivity" android:exported="true"/>
+ </application>
+ <instrumentation android:name=".ProbeInstrumentation" android:targetPackage="org.projetostavin.publicvddiag" android:label="Synthetic VD diagnostic"/>
+</manifest>
