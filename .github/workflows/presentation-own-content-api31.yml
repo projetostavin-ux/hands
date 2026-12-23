@@ -1,7 +1,7 @@
 name: API 31 own-content Presentation probe
 on:
   push:
-    branches: [exp/presentation-own-content-api31-20261223]
+    branches: [exp/presentation-activity-gate-api31-20261223]
     paths:
       - .github/workflows/presentation-own-content-api31.yml
       - ci/presentation-own-content-probe/**
