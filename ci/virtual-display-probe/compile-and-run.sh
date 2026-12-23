@@ -19,7 +19,16 @@ p.write_text(s)
 PY
 LOG="$BUILD/javac.log"
 if ! javac -source 8 -target 8 -bootclasspath "$SDK/platforms/android-31/android.jar" -d "$BUILD/classes" "$SRC" 2>"$LOG"; then
-  sed -E -e "s#${GITHUB_WORKSPACE}/##g" -e "s#${SDK}/#<android-sdk>/#g" -e 's/(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})/[REDACTED_TOKEN]/g' -e 's/(AKIA[0-9A-Z]{16})/[REDACTED_KEY]/g' "$LOG" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  python3 - "$LOG" "$ROOT" "$SDK" <<'PY'
+from pathlib import Path
+import re,sys
+s=Path(sys.argv[1]).read_text()
+for root in sys.argv[2:]: s=s.replace(root+'/', '')
+s=re.sub(r'(?i)(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})','[REDACTED]',s)
+lines=s.splitlines()[:25]
+msg='\n'.join(x.replace('%','%25').replace('\r','%0D').replace('\n','%0A') for x in lines)
+print('::error title=Sanitized javac diagnostics::'+msg)
+PY
   exit 3
 fi
 bash "$ROOT/ci/virtual-display-probe/run-probe.sh"
