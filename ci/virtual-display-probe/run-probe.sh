@@ -14,7 +14,7 @@ record_failure() {
   case "$phase:$detail" in
     environment:android_sdk_api31_missing) r=android_sdk_api31_missing ;;
     environment:build_tools_missing) r=build_tools_missing ;;
-    compilation:javac_symbol) r=javac_symbol ;;
+    compilation:javac_symbol|compilation:javac_symbol_*) r=javac_symbol ;;
     compilation:javac_missing_type) r=javac_missing_type ;;
     compilation:javac_type_mismatch) r=javac_type_mismatch ;;
     compilation:javac_syntax) r=javac_syntax ;;
@@ -32,7 +32,11 @@ record_failure() {
   (( rc != 0 )) || rc=1
   printf 'stage=%s rc=%s reason=%s detail=%s\n' "$phase" "$rc" "$r" "$detail" > "$status_file"
 }
-on_exit() { local rc=$?; (( rc == 0 )) || record_failure "$rc"; }
+on_exit() {
+  local rc=$?
+  rm -f "$BUILD/javac.log"
+  (( rc == 0 )) || record_failure "$rc"
+}
 trap on_exit EXIT
 fail() { phase="$1"; reason="$2"; detail="$3"; exit "$4"; }
 mkdir -p "$BUILD/classes" "$BUILD/dex"
@@ -58,17 +62,20 @@ detail=none
 phase=compilation
 detail=javac_other
 if ! javac -source 8 -target 8 -bootclasspath "$ANDROID_JAR" -d "$BUILD/classes" "$ROOT/ProbeInstrumentation.java" "$ROOT/ProbeActivity.java" 2>"$BUILD/javac.log"; then
-  detail="$(python3 - "$BUILD/javac.log" <<'PY'
+  detail="$(python3 - "$BUILD/javac.log" "$ROOT/javac-symbol-diagnostic.py" <<'PY'
 from pathlib import Path
-import sys
+import runpy, sys
 s=Path(sys.argv[1]).read_text(errors='replace')
-if 'cannot find symbol' in s: print('javac_symbol')
+if 'cannot find symbol' in s:
+    namespace=runpy.run_path(sys.argv[2])
+    print(namespace['classify_text'](s))
 elif 'does not exist' in s: print('javac_missing_type')
 elif 'incompatible types' in s: print('javac_type_mismatch')
 elif 'expected' in s or 'illegal start' in s: print('javac_syntax')
 else: print('javac_other')
 PY
 )"
+  rm -f "$BUILD/javac.log"
   exit 3
 fi
 phase=packaging
