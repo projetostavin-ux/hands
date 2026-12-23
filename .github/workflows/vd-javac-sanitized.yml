@@ -1,0 +1,145 @@
+name: Sanitized virtual display javac-only check
+
+on:
+  push:
+    branches:
+      - exp/vd-javac-sanitized-20261223
+    paths:
+      - .github/workflows/vd-javac-sanitized.yml
+
+permissions:
+  contents: read
+
+jobs:
+  javac-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Check out isolated branch
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+
+      - name: Set up pinned Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Ensure API 31 compile SDK and build tools
+        id: sdk
+        shell: bash
+        run: |
+          set -euo pipefail
+          PREP="$RUNNER_TEMP/vdprobe-preparation-state"
+          rm -f "$PREP"
+          fail() {
+            printf 'stage=environment rc=2 reason=%s detail=%s\n' "$1" "$2" > "$PREP"
+            exit 1
+          }
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          [[ -n "$SDK" ]] || fail android_sdk_api31_missing android_sdk_api31_missing
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [[ -z "$SDKMANAGER" ]]; then
+            for candidate in "$SDK"/cmdline-tools/*/bin/sdkmanager; do
+              if [[ -x "$candidate" ]]; then SDKMANAGER="$candidate"; fi
+            done
+          fi
+          if [[ ! -s "$SDK/platforms/android-31/android.jar" ]]; then
+            [[ -n "$SDKMANAGER" ]] || fail android_sdk_api31_missing android_sdk_api31_missing
+            if ! "$SDKMANAGER" --sdk_root="$SDK" 'platforms;android-31' >"$RUNNER_TEMP/vdprobe-sdk-install.log" 2>&1; then
+              fail android_sdk_api31_missing android_sdk_api31_missing
+            fi
+          fi
+          [[ -s "$SDK/platforms/android-31/android.jar" ]] || fail android_sdk_api31_missing android_sdk_api31_missing
+          have_build_tools=false
+          if [[ -d "$SDK/build-tools" ]]; then
+            BT="$(find "$SDK/build-tools" -mindepth 1 -maxdepth 1 -type d -print 2>/dev/null | sort -V | tail -n 1 || true)"
+            if [[ -n "$BT" && -x "$BT/aapt" && -x "$BT/d8" && -x "$BT/apksigner" ]]; then
+              have_build_tools=true
+            fi
+          fi
+          if [[ "$have_build_tools" != true ]]; then
+            [[ -n "$SDKMANAGER" ]] || fail build_tools_missing build_tools_missing
+            if ! "$SDKMANAGER" --sdk_root="$SDK" 'build-tools;35.0.0' >"$RUNNER_TEMP/vdprobe-sdk-install.log" 2>&1; then
+              fail build_tools_missing build_tools_missing
+            fi
+          fi
+          BT="$(find "$SDK/build-tools" -mindepth 1 -maxdepth 1 -type d -print 2>/dev/null | sort -V | tail -n 1 || true)"
+          [[ -n "$BT" && -x "$BT/aapt" && -x "$BT/d8" && -x "$BT/apksigner" ]] || fail build_tools_missing build_tools_missing
+          rm -f "$PREP" "$RUNNER_TEMP/vdprobe-sdk-install.log"
+
+      - name: Replace probe with compile-only stop stub
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f "$RUNNER_TEMP/vdprobe-javac-only-compiled"
+          TARGET=ci/virtual-display-probe/run-probe.sh
+          cat > "$TARGET" <<'STUB'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          : "${VDPROBE_JAVAC_ONLY_MARKER:?}"
+          printf 'compile completed; probe intentionally skipped\n' > "$VDPROBE_JAVAC_ONLY_MARKER"
+          exit 0
+          STUB
+          chmod +x "$TARGET"
+          echo "VDPROBE_JAVAC_ONLY_MARKER=$RUNNER_TEMP/vdprobe-javac-only-compiled" >> "$GITHUB_ENV"
+
+      - name: Run sanitized real javac pipeline
+        id: compile
+        if: success()
+        shell: bash
+        run: |
+          set +e
+          bash ci/virtual-display-probe/sanitized-run.sh >"$RUNNER_TEMP/vdprobe-sanitized-console" 2>&1
+          rc=$?
+          rm -f "$RUNNER_TEMP/vdprobe-sanitized-console"
+          # A nonzero result is expected when the successful compile reaches the
+          # stub: the sanitizer correctly rejects the absent runtime report.
+          # The final step validates that state together with the stub marker.
+          if [[ -e "$RUNNER_TEMP/vdprobe-javac-only-compiled" ]]; then exit 0; fi
+          exit "$rc"
+
+      - name: Publish sanitized compile result
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          STATE="$RUNNER_TEMP/vdprobe-sanitized-state"
+          PREP="$RUNNER_TEMP/vdprobe-preparation-state"
+          MARKER="$RUNNER_TEMP/vdprobe-javac-only-compiled"
+          RESULT='stage=environment rc=1 reason=tool_failure detail=none'
+          OK=false
+          if [[ -s "$PREP" ]]; then
+            candidate="$(head -n 1 "$PREP")"
+            if [[ "$candidate" =~ ^stage=environment\ rc=(1|2)\ reason=(android_sdk_api31_missing|build_tools_missing|tool_failure)\ detail=(android_sdk_api31_missing|build_tools_missing|none)$ ]]; then
+              RESULT="$candidate"
+            else
+              RESULT='stage=report rc=1 reason=invalid_sanitized_state detail=none'
+            fi
+          elif [[ -s "$STATE" ]]; then
+            candidate="$(head -n 1 "$STATE")"
+            if [[ -e "$MARKER" && "$candidate" == 'stage=report rc=1 reason=validated_report_missing detail=none' ]]; then
+              RESULT='stage=compilation rc=0 reason=javac_only_completed detail=none'
+              OK=true
+            elif [[ "$candidate" =~ ^stage=(environment|source_prepare|compilation|packaging|signing|installation|instrumentation|report|probe)\ rc=[0-9]{1,3}\ reason=[a-z0-9_]+\ detail=[a-z0-9_]+$ ]]; then
+              RESULT="$candidate"
+            else
+              RESULT='stage=report rc=1 reason=invalid_sanitized_state detail=none'
+            fi
+          fi
+          echo "::notice title=Sanitized javac status::$RESULT"
+          {
+            echo '## Sanitized javac-only result'
+            echo
+            echo "\`\`\`text"
+            echo "$RESULT"
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$OK" != true ]]; then
+            echo "::error title=Sanitized javac failure::$RESULT"
+            exit 1
+          fi
