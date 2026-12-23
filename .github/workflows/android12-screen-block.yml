@@ -1,23 +1,27 @@
-name: Android 12 control block (patch validation)
+name: Android 12 control block (patched API 31 smoke)
 on:
   push:
     branches: [exp/android12-screen-block, exp/android12-side-effects-20261222]
     paths:
-      - '.github/android12-control.patch'
-      - '.github/workflows/android12-screen-block.yml'
+      - .github/android12-control.patch
+      - .github/workflows/android12-screen-block.yml
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  test-and-build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
+  test-build-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Checkout experiment
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: 17
           cache: gradle
       - name: Preserve patch and checkout fixed base
         shell: bash
@@ -28,6 +32,7 @@ jobs:
           git checkout --detach 5a5e24a8b7d355547243fb9ff94310ca4ccc5d68
           git apply --check "$RUNNER_TEMP/android12-control.patch"
           git apply "$RUNNER_TEMP/android12-control.patch"
+          echo "Patch f4e0e993 applied to fixed base 5a5e24a8b7d355547243fb9ff94310ca4ccc5d68." >> "$GITHUB_STEP_SUMMARY"
       - name: Install Android SDK packages
         shell: bash
         run: |
@@ -36,57 +41,73 @@ jobs:
           test -n "$SDK"
           SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
           test -x "$SDKMANAGER"
-          # sdkmanager may close stdin after license acceptance; avoid treating yes(1)'s SIGPIPE as failure.
           set +o pipefail
-          yes | "$SDKMANAGER" --sdk_root="$SDK" 'platforms;android-35' 'build-tools;35.0.0'
-      - name: Run focused Robolectric tests and build debug APK
+          yes | "$SDKMANAGER" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0"
+      - name: Run Android 12 boundary tests and assemble APK
         shell: bash
         run: |
+          set -euo pipefail
           set +e
           ./gradlew --no-daemon --console=plain --stacktrace :hands-app:testDebugUnitTest --tests app.hermes.hands.Android12ControlPolicyTest --tests app.hermes.hands.Android12RuntimeBlockTest :hands-app:assembleDebug > "$RUNNER_TEMP/gradle-validation.log" 2>&1
           result=$?
           set -e
           if [ "$result" -ne 0 ]; then
-            python3 - "$RUNNER_TEMP/gradle-validation.log" <<'PY'
-          import pathlib, re, sys, xml.etree.ElementTree as ET
-          lines = pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()
-          patterns = (
-              re.compile(r"^\s*e: .+\.(?:kt|kts):\d+:\d+:"),
-              re.compile(r"^.*\.(?:java|kt):\d+(?::\d+)?:\s*error:", re.I),
-              re.compile(r"^(?:FAILURE:|What went wrong:|Execution failed for task|> Task .* FAILED|BUILD FAILED|Could not resolve|Could not find|Minimum supported|Unsupported class file)", re.I),
-              re.compile(r"There were failing tests|See the report at:", re.I),
-          )
-          selected = []
-          for line in lines:
-              text = line.strip()
-              if text and any(p.search(line) for p in patterns) and text not in selected:
-                  selected.append(text)
-          reports = pathlib.Path("hands-app/build/test-results/testDebugUnitTest")
-          if reports.exists():
-              for report in sorted(reports.glob("TEST-*.xml")):
-                  try:
-                      root = ET.parse(report).getroot()
-                  except (ET.ParseError, OSError):
-                      continue
-                  for case in root.iter("testcase"):
-                      failure = next((child for child in case if child.tag in ("failure", "error")), None)
-                      if failure is None:
-                          continue
-                      detail = failure.get("message") or (failure.text or "").splitlines()[0:1]
-                      if isinstance(detail, list):
-                          detail = detail[0] if detail else "no failure message"
-                      detail = " ".join(str(detail).split())[:600]
-                      trace = (failure.text or "").splitlines()
-                      frames = [line.strip() for line in trace if re.search(r"\bat (?:app\.hermes\.(?:hands|companion)\.)", line)]
-                      frame_text = " | " + " <- ".join(frames[:3]) if frames else ""
-                      name = case.get("classname", "?") + "." + case.get("name", "?")
-                      selected.append("FAILED test " + name + ": " + failure.tag + ": " + detail + frame_text)
-          if not selected:
-              selected = ["Gradle exited nonzero; no recognized compiler/test diagnostic was emitted.",
-                          "See the failed step in this run for details."]
-          message = "\n".join(selected[:40])[:5000]
-          message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-          print("::error title=Gradle validation failure::" + message)
+            python3 - "$RUNNER_TEMP/gradle-validation.log" <<"PY"
+          import pathlib,re,sys,xml.etree.ElementTree as ET
+          lines=pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          pats=(r"^\s*e: .+\.(?:kt|kts):\d+:\d+:",r"^(?:FAILURE:|What went wrong:|Execution failed for task|> Task .* FAILED|BUILD FAILED|Could not resolve|Could not find)")
+          out=[x.strip() for x in lines if any(re.search(p,x,re.I) for p in pats)]
+          for f in pathlib.Path("hands-app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"):
+            try: root=ET.parse(f).getroot()
+            except Exception: continue
+            for c in root.iter("testcase"):
+              e=next((x for x in c if x.tag in ("failure","error")),None)
+              if e is not None: out.append("FAILED "+c.get("classname","?")+"."+c.get("name","?")+": "+" ".join((e.get("message") or e.tag).split())[:500])
+          if not out: out=["Gradle failed; inspect log artifact for details."]
+          msg="\n".join(out[:30])[:4000].replace("%","%25").replace("\r","%0D").replace("\n","%0A")
+          print("::error title=Android 12 build/test failure::"+msg)
           PY
             exit "$result"
           fi
+          echo "Robolectric boundary tests passed; debug APK assembled." >> "$GITHUB_STEP_SUMMARY"
+      - name: Launch real APK in offline disposable API 31 emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 31
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            mkdir -p "$RUNNER_TEMP/hands-smoke"
+            APK="$GITHUB_WORKSPACE/hands-app/build/outputs/apk/debug/hands-app-debug.apk"
+            test -s "$APK"
+            adb shell settings put global airplane_mode_on 1
+            adb shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true >/dev/null
+            adb shell svc wifi disable >/dev/null 2>&1 || true
+            adb shell svc data disable >/dev/null 2>&1 || true
+            test "$(adb shell getprop ro.build.version.sdk | tr -d "\r")" = 31
+            adb logcat -c
+            adb install -r "$APK" | tee "$RUNNER_TEMP/hands-smoke/install.log"
+            adb shell am start -W -n app.hermes.hands/.MainActivity | tee "$RUNNER_TEMP/hands-smoke/activity.log"
+            sleep 5
+            adb shell pidof app.hermes.hands | tee "$RUNNER_TEMP/hands-smoke/pid.log"
+            adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity|app.hermes.hands/.MainActivity" | head -n 12 | tee "$RUNNER_TEMP/hands-smoke/activity-state.log"
+            adb logcat -d -v brief | grep -E "FATAL EXCEPTION|AndroidRuntime|app.hermes.hands|Hands" | tail -n 120 > "$RUNNER_TEMP/hands-smoke/relevant-logcat.txt" || true
+            if grep -E "FATAL EXCEPTION|Process: app.hermes.hands.*(died|crash)" "$RUNNER_TEMP/hands-smoke/relevant-logcat.txt"; then
+              echo "::error title=Hands smoke crash::App crash marker found in sanitized log."; exit 1
+            fi
+            echo "Hands PID: $(cat "$RUNNER_TEMP/hands-smoke/pid.log" | tr -d "\r")" >> "$GITHUB_STEP_SUMMARY"
+            echo "Launcher: app.hermes.hands/.MainActivity (API 31); connectivity disabled; only passive startup was performed." >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload sanitized smoke evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hands-api31-smoke-evidence
+          path: |
+            ${{ runner.temp }}/gradle-validation.log
+            ${{ runner.temp }}/hands-smoke/
+          if-no-files-found: ignore
+          retention-days: 7
