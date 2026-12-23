@@ -20,8 +20,8 @@ CANDIDATE = re.compile(r"RESULT candidate=(c1|c2|c3) matched=(yes|no)")
 COUNT = r"(?:0|[1-9]|1[0-9]|2[0-4]|24\+)"
 VISIBLE = r"(?:0|[1-9]|1[0-9]|2[0-4])"
 HEADER = re.compile(
-    rf"RESULT compile=(passed|failed) diagnostics={COUNT} "
-    rf"visible={VISIBLE} suppressed={COUNT}"
+    rf"RESULT compile=(passed|failed) diagnostics=({COUNT}) "
+    rf"visible=({VISIBLE}) suppressed=({COUNT})"
 )
 JAVA_FAILURE = re.compile(
     r"RESULT status=diagnostic_experiment_failed phase="
