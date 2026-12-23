@@ -2,10 +2,6 @@ name: Android 12 control block (patched API 31 smoke)
 on:
   push:
     branches: [exp/android12-screen-block, exp/android12-side-effects-20261222]
-    paths:
-      - .github/android12-control.patch
-      - .github/workflows/android12-screen-block.yml
-  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -60,25 +56,12 @@ jobs:
           result=$?
           set -e
           if [ "$result" -ne 0 ]; then
-            python3 - "$RUNNER_TEMP/gradle-validation.log" <<"PY"
-          import pathlib,re,sys,xml.etree.ElementTree as ET
-          lines=pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()
-          pats=(r"^\s*e: .+\.(?:kt|kts):\d+:\d+:",r"^(?:FAILURE:|What went wrong:|Execution failed for task|> Task .* FAILED|BUILD FAILED|Could not resolve|Could not find)")
-          out=[x.strip() for x in lines if any(re.search(p,x,re.I) for p in pats)]
-          for f in pathlib.Path("hands-app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"):
-            try: root=ET.parse(f).getroot()
-            except Exception: continue
-            for c in root.iter("testcase"):
-              e=next((x for x in c if x.tag in ("failure","error")),None)
-              if e is not None: out.append("FAILED "+c.get("classname","?")+"."+c.get("name","?")+": "+" ".join((e.get("message") or e.tag).split())[:500])
-          if not out: out=["Gradle failed; inspect log artifact for details."]
-          msg="\n".join(out[:30])[:4000].replace("%","%25").replace("\r","%0D").replace("\n","%0A")
-          print("::error title=Android 12 build/test failure::"+msg)
-          PY
+            grep -E "^(FAILURE:|What went wrong:|Execution failed for task|> Task .* FAILED|BUILD FAILED|Could not resolve|Could not find|e: .+\\.(kt|kts):[0-9]+:[0-9]+:)" "$RUNNER_TEMP/gradle-validation.log" | head -n 30 || true
+            echo "::error title=Android 12 build/test failure::Gradle failed; sanitized diagnostics are in the artifact."
             exit "$result"
           fi
           echo "Robolectric boundary tests passed; debug APK assembled." >> "$GITHUB_STEP_SUMMARY"
-      - name: Launch real APK in offline disposable API 31 emulator
+      - name: Launch patched APK on disposable API 31 emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 31
@@ -89,28 +72,29 @@ jobs:
           emulator-boot-timeout: 600
           disable-animations: true
           script: |
-            # android-emulator-runner executes this script with /usr/bin/sh (dash), not bash.
-            set -eu
+            bash -c '
+            set -euo pipefail
+            trap '\\rc=$?; echo "::error title=API31 smoke command failed::bash line ${LINENO}, exit ${rc}"; adb logcat -d -v brief | grep -E "FATAL EXCEPTION|AndroidRuntime|app.hermes.hands|Hands" | tail -n 100 || true; exit "$rc"'\\ ERR
             mkdir -p "$RUNNER_TEMP/hands-smoke"
             APK="$GITHUB_WORKSPACE/hands-app/build/outputs/apk/debug/hands-app-debug.apk"
             test -s "$APK"
+            test "$(adb shell getprop ro.build.version.sdk | tr -d "\r")" = 31
             adb shell settings put global airplane_mode_on 1
             adb shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true >/dev/null
             adb shell svc wifi disable >/dev/null 2>&1 || true
             adb shell svc data disable >/dev/null 2>&1 || true
-            test "$(adb shell getprop ro.build.version.sdk | tr -d "\r")" = 31
             adb logcat -c
             adb install -r "$APK" | tee "$RUNNER_TEMP/hands-smoke/install.log"
             adb shell am start -W -n app.hermes.hands/.MainActivity | tee "$RUNNER_TEMP/hands-smoke/activity.log"
             sleep 5
-            adb shell pidof app.hermes.hands | tee "$RUNNER_TEMP/hands-smoke/pid.log"
-            adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity|app.hermes.hands/.MainActivity" | head -n 12 | tee "$RUNNER_TEMP/hands-smoke/activity-state.log"
+            adb shell pidof app.hermes.hands > "$RUNNER_TEMP/hands-smoke/pid.log" || true
+            adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity|app.hermes.hands/.MainActivity" | head -n 12 > "$RUNNER_TEMP/hands-smoke/activity-state.log" || true
             adb logcat -d -v brief | grep -E "FATAL EXCEPTION|AndroidRuntime|app.hermes.hands|Hands" | tail -n 120 > "$RUNNER_TEMP/hands-smoke/relevant-logcat.txt" || true
-            if grep -E "FATAL EXCEPTION|Process: app.hermes.hands.*(died|crash)" "$RUNNER_TEMP/hands-smoke/relevant-logcat.txt"; then
-              echo "::error title=Hands smoke crash::App crash marker found in sanitized log."; exit 1
-            fi
-            echo "Hands PID: $(cat "$RUNNER_TEMP/hands-smoke/pid.log" | tr -d "\r")" >> "$GITHUB_STEP_SUMMARY"
-            echo "Launcher: app.hermes.hands/.MainActivity (API 31); connectivity disabled; only passive startup was performed." >> "$GITHUB_STEP_SUMMARY"
+            if grep -E "FATAL EXCEPTION|Process: app.hermes.hands.*(died|crash)" "$RUNNER_TEMP/hands-smoke/relevant-logcat.txt"; then echo "::error title=Hands smoke crash::Sanitized crash marker captured."; exit 1; fi
+            test -s "$RUNNER_TEMP/hands-smoke/pid.log" || { echo "::error title=Hands process missing::App did not remain running; see sanitized evidence artifact."; exit 1; }
+            echo "Hands PID: $(tr -d "\r" < "$RUNNER_TEMP/hands-smoke/pid.log")" >> "$GITHUB_STEP_SUMMARY"
+            echo "API 31 app started; networking disabled after emulator boot; passive startup only." >> "$GITHUB_STEP_SUMMARY"
+            '
       - name: Upload sanitized smoke evidence
         if: always()
         uses: actions/upload-artifact@v4
