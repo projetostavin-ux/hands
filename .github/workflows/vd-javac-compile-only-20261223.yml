@@ -1,0 +1,89 @@
+name: Isolated API 31 javac compile-only
+
+on:
+  push:
+    branches: [exp/vd-javac-compile-only-20261223]
+    paths:
+      - .github/workflows/vd-javac-compile-only-20261223.yml
+      - ci/virtual-display-probe/ProbeInstrumentation.java
+      - ci/virtual-display-probe/ProbeActivity.java
+      - ci/virtual-display-probe/AndroidManifest.xml
+      - ci/virtual-display-probe/compile-and-run.sh
+      - ci/virtual-display-probe/run-probe.sh
+      - ci/virtual-display-probe/javac-symbol-diagnostic.py
+      - ci/virtual-display-probe/test-compile-only-mode.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vd-javac-compile-only-20261223-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile-only:
+    if: ${{ github.run_number <= 2 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Check out experimental branch
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install isolated Android compile inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$SDK" ]]; then
+            echo '::error title=Android SDK setup::sdk_unavailable'
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [[ -z "$SDKMANAGER" ]]; then
+            for candidate in "$SDK"/cmdline-tools/*/bin/sdkmanager; do
+              if [[ -x "$candidate" ]]; then SDKMANAGER="$candidate"; fi
+            done
+          fi
+          if [[ -z "$SDKMANAGER" ]]; then
+            echo '::error title=Android SDK setup::sdkmanager_unavailable'
+            exit 1
+          fi
+          LOG="$RUNNER_TEMP/sdk-install-private"
+          if ! "$SDKMANAGER" --sdk_root="$SDK" 'platforms;android-31' 'build-tools;35.0.0' >"$LOG" 2>&1; then
+            rm -f "$LOG"
+            echo '::error title=Android SDK setup::sdk_install_failed'
+            exit 1
+          fi
+          rm -f "$LOG"
+          if [[ ! -s "$SDK/platforms/android-31/android.jar" || ! -s "$SDK/build-tools/35.0.0/core-lambda-stubs.jar" ]]; then
+            echo '::error title=Android SDK setup::required_compile_inputs_missing'
+            exit 1
+          fi
+
+      - name: Test compile-only and missing-stub safeguards
+        run: python3 ci/virtual-display-probe/test-compile-only-mode.py
+
+      - name: Compile transformed source through compile-and-run entry point only
+        shell: bash
+        run: |
+          set -euo pipefail
+          COPY="$RUNNER_TEMP/compile-and-run-worktree"
+          mkdir -p "$COPY"
+          cp -a ci "$COPY/ci"
+          VDPROBE_COMPILE_ONLY=1 GITHUB_WORKSPACE="$COPY" bash "$COPY/ci/virtual-display-probe/compile-and-run.sh"
+
+      - name: Compile original source through direct run-probe entry point only
+        shell: bash
+        run: VDPROBE_COMPILE_ONLY=1 bash ci/virtual-display-probe/run-probe.sh
