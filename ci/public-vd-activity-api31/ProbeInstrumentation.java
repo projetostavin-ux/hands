@@ -69,9 +69,11 @@ public final class ProbeInstrumentation extends Instrumentation {
             if (!allowed) return report(created, publicFlag, ownOnly, preflight, launched, targetDisplay, sentinelFocus, exception);
 
             SentinelActivity.focusLossCount = 0;
-            Bundle opts = ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle();
+            final Bundle opts = ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle();
             final SentinelActivity source = sentinel;
-            source.runOnUiThread(() -> source.startActivity(target, opts));
+            source.runOnUiThread(new Runnable() {
+                @Override public void run() { source.startActivity(target, opts); }
+            });
             long deadline = SystemClock.uptimeMillis() + WAIT_MS;
             while (SystemClock.uptimeMillis() < deadline && !TargetActivity.resumed) SystemClock.sleep(50);
             if (TargetActivity.resumed) {
