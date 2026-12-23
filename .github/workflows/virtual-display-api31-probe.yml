@@ -2,7 +2,7 @@ name: Inert virtual display API 31 probe
 
 on:
   push:
-    branches: [probe-virtual-display-api31, exp/own-activity-private-vd-api31-diagnose, exp/presentation-activity-gate-api31-20261223, exp/diagnose-public-activity-api31-20261223]
+    branches: [probe-virtual-display-api31, exp/own-activity-private-vd-api31-diagnose, exp/presentation-activity-gate-api31-20261223, exp/diagnose-public-activity-api31-20261223, exp/android12-public-runtime-facts-20261223]
     paths:
       - .github/workflows/virtual-display-api31-probe.yml
       - ci/virtual-display-probe/**
