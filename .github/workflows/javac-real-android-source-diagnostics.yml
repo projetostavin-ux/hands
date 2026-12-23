@@ -1,0 +1,66 @@
+name: Real Android source javac diagnostics (compile only)
+
+on:
+  push:
+    branches:
+      - exp/vd-javac-real-diagnostics-20261223
+    paths:
+      - .github/workflows/javac-real-android-source-diagnostics.yml
+      - ci/virtual-display-probe/ProbeInstrumentation.java
+      - ci/virtual-display-probe/ProbeActivity.java
+      - ci/virtual-display-probe/AndroidManifest.xml
+      - ci/virtual-display-probe/prepare-real-javac-sources.py
+      - ci/virtual-display-probe/RealAndroidJavacDiagnosticProbe.java
+      - ci/virtual-display-probe/test-real-android-javac.py
+      - ci/virtual-display-probe/JavacDiagnosticCollectorProbe.java
+      - ci/virtual-display-probe/test-diagnostic-collector.py
+      - ci/virtual-display-probe/test-javac-symbol-candidates.py
+      - ci/virtual-display-probe/javac-symbol-diagnostic.py
+
+permissions:
+  contents: read
+
+jobs:
+  javac-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Check out isolated experiment branch
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK tools
+        uses: android-actions/setup-android@v3
+
+      - name: Prepare Android SDK API 31 only
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --sdk_root="$ANDROID_HOME" 'platforms;android-31' >"$RUNNER_TEMP/api31-install-private" 2>&1 || {
+            rm -f "$RUNNER_TEMP/api31-install-private"
+            echo '::error title=Android SDK setup::api31_unavailable'
+            exit 1
+          }
+          rm -f "$RUNNER_TEMP/api31-install-private"
+          test -s "$ANDROID_HOME/platforms/android-31/android.jar" || {
+            echo '::error title=Android SDK setup::api31_unavailable'
+            exit 1
+          }
+
+      - name: Preserve existing synthetic tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ci/virtual-display-probe/test-diagnostic-collector.py
+          python3 ci/virtual-display-probe/test-javac-symbol-candidates.py
+
+      - name: Compile actual transformed API 31 sources with DiagnosticCollector
+        shell: bash
+        run: python3 ci/virtual-display-probe/test-real-android-javac.py
