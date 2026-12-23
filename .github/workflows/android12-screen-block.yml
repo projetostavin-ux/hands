@@ -33,6 +33,14 @@ jobs:
           git apply --check "$RUNNER_TEMP/android12-control.patch"
           git apply "$RUNNER_TEMP/android12-control.patch"
           echo "Patch f4e0e993 applied to fixed base 5a5e24a8b7d355547243fb9ff94310ca4ccc5d68." >> "$GITHUB_STEP_SUMMARY"
+      - name: Require disposable runner KVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm || { echo "::error::Hosted runner has no /dev/kvm; hardware-accelerated API 31 emulator cannot boot."; exit 1; }
+          sudo chmod a+rw /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          echo "KVM present and accessible." >> "$GITHUB_STEP_SUMMARY"
       - name: Install Android SDK packages
         shell: bash
         run: |
@@ -78,6 +86,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          emulator-boot-timeout: 600
           disable-animations: true
           script: |
             set -euo pipefail
