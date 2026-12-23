@@ -1,0 +1,5 @@
+/private/FIXTURE_PATH_SENTINEL/ProbeInstrumentation.java:417: error: cannot find symbol
+  symbol: variable display_create_null
+  location: class ProbeInstrumentation
+  symbol: method hasSystemFeature(String)
+  symbol: variable FIXTURE_UNKNOWN_6a21
