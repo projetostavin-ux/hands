@@ -12,14 +12,13 @@ set -e
 mapfile -t RESULTS < <(printf "%s\n" "$OUT" | sed -n "s/^INSTRUMENTATION_RESULT: probe=//p")
 mapfile -t CODES < <(printf "%s\n" "$OUT" | sed -n "s/^INSTRUMENTATION_CODE: //p")
 if [[ $RC -ne 0 || ${#RESULTS[@]} -ne 1 || ${#CODES[@]} -ne 1 || "${CODES[0]}" != "-1" ]]; then
-  NOTICE="result=instrumentation_error command_rc=$RC result_records=${#RESULTS[@]} code_records=${#CODES[@]}"
-  echo "::notice title=Presentation probe::$NOTICE"; echo "$NOTICE" >> "$GITHUB_STEP_SUMMARY"; exit 1
+ NOTICE="result=instrumentation_error command_rc=$RC result_records=${#RESULTS[@]} code_records=${#CODES[@]}"; echo "::notice title=Presentation probe::$NOTICE"; echo "$NOTICE" >> "$GITHUB_STEP_SUMMARY"; exit 1
 fi
 METRICS="${RESULTS[0]}"
-if [[ ! "$METRICS" =~ ^display_create=(created|returned_null|denied_security_exception|failed_runtime_exception)[[:space:]]presentation=(shown|not_showing|denied_security_exception|failed_runtime_exception|not_attempted)[[:space:]]display_id=([0-9]+|none)[[:space:]]focus_before=(yes|no|unknown)[[:space:]]focus_after=(yes|no|unknown)[[:space:]]launch=not_attempted[[:space:]]input=not_injected$ ]]; then
-  NOTICE="result=malformed_instrumentation_metrics command_rc=$RC"; echo "::notice title=Presentation probe::$NOTICE"; echo "$NOTICE" >> "$GITHUB_STEP_SUMMARY"; exit 1
+if [[ ! "$METRICS" =~ ^stage=(none|start|sentinel_start|surface_create|virtual_display_create|display_validate|presentation_construct|view_create|set_content|presentation_show_main_thread|focus_after|done)[[:space:]]error=(none|SecurityException|IllegalStateException|IllegalArgumentException|NullPointerException|RuntimeException|OtherException)[[:space:]]display_create=(created|returned_null|denied_security_exception|failed_runtime_exception)[[:space:]]presentation=(shown|not_showing|denied_security_exception|failed_runtime_exception|not_attempted)[[:space:]]display_id=([0-9]+|none)[[:space:]]focus_before=(yes|no|unknown)[[:space:]]focus_after=(yes|no|unknown)[[:space:]]launch=not_attempted[[:space:]]input=not_injected$ ]]; then
+ NOTICE="result=malformed_instrumentation_metrics command_rc=$RC"; echo "::notice title=Presentation probe::$NOTICE"; echo "$NOTICE" >> "$GITHUB_STEP_SUMMARY"; exit 1
 fi
-DISPLAY_ID="${BASH_REMATCH[3]}"; CREATE="${BASH_REMATCH[1]}"; SHOWN="${BASH_REMATCH[2]}"; BEFORE="${BASH_REMATCH[4]}"; AFTER="${BASH_REMATCH[5]}"
-NOTICE="result=measured display_create=$CREATE presentation=$SHOWN display_id=$DISPLAY_ID focus_before=$BEFORE focus_after=$AFTER launch=not_attempted input=not_injected"
+STAGE="${BASH_REMATCH[1]}"; ERROR="${BASH_REMATCH[2]}"; CREATE="${BASH_REMATCH[3]}"; SHOWN="${BASH_REMATCH[4]}"; DISPLAY_ID="${BASH_REMATCH[5]}"; BEFORE="${BASH_REMATCH[6]}"; AFTER="${BASH_REMATCH[7]}"
+NOTICE="result=measured stage=$STAGE error=$ERROR display_create=$CREATE presentation=$SHOWN display_id=$DISPLAY_ID focus_before=$BEFORE focus_after=$AFTER launch=not_attempted input=not_injected"
 echo "::notice title=Presentation probe::$NOTICE"; echo "$NOTICE" >> "$GITHUB_STEP_SUMMARY"
-if [[ "$CREATE" != created || "$SHOWN" != shown || ! "$DISPLAY_ID" =~ ^[1-9][0-9]*$ || "$BEFORE" != yes || "$AFTER" != yes ]]; then exit 1; fi
+if [[ "$STAGE" != done || "$ERROR" != none || "$CREATE" != created || "$SHOWN" != shown || ! "$DISPLAY_ID" =~ ^[1-9][0-9]*$ || "$BEFORE" != yes || "$AFTER" != yes ]]; then exit 1; fi
