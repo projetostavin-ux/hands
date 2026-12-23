@@ -48,6 +48,7 @@ OUT="$(timeout 120s adb shell am instrument -w "$PACKAGE/.ProbeInstrumentation" 
 RC=$?
 set -e
 REPORT="$(printf '%s\n' "$OUT" | sed -n 's/^INSTRUMENTATION_RESULT: probe=//p' | head -n 1)"
+FACTS="$(printf '%s\n' "$OUT" | sed -n 's/^INSTRUMENTATION_RESULT: runtime_facts=//p' | head -n 1)"
 if [[ -z "$REPORT" ]]; then
  CHECKPOINT="$(printf '%s\n' "$OUT" | sed -nE 's/^INSTRUMENTATION_STATUS: checkpoint=(entered_probe|primary_preflight|before_primary_start|after_primary_start|before_virtual_display|display_verified_private|presentation_show_returned|secondary_preflight|before_secondary_start)$/\1/p' | tail -n 1)"
  CHECKPOINT="${CHECKPOINT:-none_observed}"
@@ -75,6 +76,13 @@ if [[ -z "$REPORT" ]]; then
  exit 4
 fi
 
+FACTS_REGEX='^feature_secondary=(yes|no|unknown) permission_activity_embedding=(granted|denied|unknown) activity_allow_embedded=(yes|no|unknown) process_uid_matches_app=(yes|no|unknown) display_flags=(-1|[0-9]+)$'
+if [[ ! "$FACTS" =~ $FACTS_REGEX ]]; then
+  echo 'RESULT probe=failed_closed malformed_runtime_facts'
+  exit 5
+fi
+printf 'RESULT %s\n' "$FACTS"
+
 REGEX='^created=(yes|no) private=(yes|no) display_id=-?[0-9]+ presentation_shown=(yes|no) preflight_before=(allowed|denied|error|not_run) preflight_after=(allowed|denied|error|not_run) launch=(not_attempted|preflight_denied_abort|start_returned|secondary_lifecycle_verified|lifecycle_or_display_mismatch|security_denied|runtime_rejected) primary_events=[[:alnum:]_,+.-]+ primary_focus_before=(yes|no|unknown) primary_focus_after=(yes|no|unknown) secondary_events=[[:alnum:]_,+.-]+ secondary_display=-?[0-9]+ secondary_task=-?[0-9]+ error=[a-z_]+ scope=synthetic_own_activity_no_input_no_privileged_api$'
 if [[ ! "$REPORT" =~ $REGEX ]]; then
   echo 'RESULT probe=failed_closed malformed_instrumentation_report'
@@ -83,7 +91,8 @@ fi
 printf 'RESULT %s\n' "$REPORT"
 echo "::notice title=Validated synthetic probe report::$REPORT"
 printf 'RESULT instrumentation_exit=%s\n' "$RC"
-printf '%s\n' "$REPORT" > "$GITHUB_STEP_SUMMARY"
+printf '%s\n' "$REPORT" "$FACTS" > "$GITHUB_STEP_SUMMARY"
+echo 'Runtime facts use public package, permission, process and display APIs; correlate preflight_before/after above.' >> "$GITHUB_STEP_SUMMARY"
 echo 'Read the report above for the actual synthetic API 31 result.' >> "$GITHUB_STEP_SUMMARY"
 echo 'A Presentation is a window, not an ActivityRecord. No other app, privileged API, root, injected input, or real device is involved.' >> "$GITHUB_STEP_SUMMARY"
 if [[ "$RC" -ne 0 || "$REPORT" != *'created=yes'* || "$REPORT" != *'private=yes'* || \
