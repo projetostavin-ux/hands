@@ -44,11 +44,12 @@ jobs:
           failures=0
           for iteration in 1 2 3; do
             echo "::notice title=Robolectric probe::iteration ${iteration}/3; no-daemon, no-build-cache, rerun-tasks"
-            rm -rf hands-app/build/test-results/testDebugUnitTest
+            rm -rf hands-app/build/test-results/testDebugUnitTest || { echo "Cannot clear stale JUnit results"; exit 1; }
             set +e
             ./gradlew --no-daemon --no-build-cache --rerun-tasks --console=plain :hands-app:testDebugUnitTest --tests "app.hermes.hands.Android12RuntimeBlockTest.dispatcherBlocksLaunchInputCaptureFocusAndAutomationBeforeDispatch" > "$RUNNER_TEMP/test-${iteration}.log" 2>&1
             result=$?
             set -e
+            set +e
             python3 - "$iteration" "$result" <<'PY'
           import glob, re, sys, xml.etree.ElementTree as ET
           iteration, gradle_rc = sys.argv[1], int(sys.argv[2])
