@@ -43,8 +43,11 @@ jobs:
           LOG="${RUNNER_TEMP}/public-vd-api31/javac.stderr"
           ROOT="${GITHUB_WORKSPACE}/ci/public-vd-activity-api31"
           [[ -s "$LOG" ]] || exit 0
-          CLEAN="$(sed -E "s#${ROOT}/##g; s#${ANDROID_HOME}/#<android-sdk>/#g" "$LOG")"
-          CLEAN="${CLEAN//\%/\%25}"
-          CLEAN="${CLEAN//$\x27\\r\x27/\%0D}"
-          CLEAN="${CLEAN//$\x27\\n\x27/\%0A}"
+          CLEAN="$(python3 - "$LOG" "$ROOT" "$ANDROID_HOME" <<PY
+          import pathlib, sys
+          text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+          text = text.replace(sys.argv[2] + "/", "").replace(sys.argv[3] + "/", "<android-sdk>/")
+          print(text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
+          PY
+          )"
           echo "::error file=ci/public-vd-activity-api31/ProbeInstrumentation.java,line=74,title=javac diagnostic::${CLEAN}"
