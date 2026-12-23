@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compile only the two transformed API-31 sources and validate redacted output."""
 from pathlib import Path
+import os
 import re
 import subprocess
 import sys
@@ -82,6 +83,11 @@ def main() -> int:
                 print("RESULT experiment=failed reason=output_not_sanitized")
                 return 10
 
+        safe_summary = ["# Real Android javac compile-only diagnostic", "", "RESULT experiment=passed", *lines, ""]
+        summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary_path:
+            with open(summary_path, "a", encoding="ascii") as summary:
+                summary.write("\n".join(safe_summary))
         print("RESULT experiment=passed")
         for line in lines:
             print(line)
