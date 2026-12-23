@@ -237,7 +237,7 @@ SYMBOL_CODES = {
     'visible': 's217',
     'widget': 's218',
 }
-LABELS = frozenset(SYMBOL_LABELS.values()) | frozenset(SYMBOL_CODES.values()) | {"unknown"}
+LABELS = frozenset(SYMBOL_LABELS.values()) | frozenset(SYMBOL_CODES.values()) | {"unknown", "no_symbol_line", "unparsed_symbol_line", "more"}
 DETAIL_PREFIX = "javac_symbol_"
 SYMBOL_LINE = re.compile(
     r"^\s*symbol:\s*(?:class|interface|enum|variable|method)\s+"
@@ -256,11 +256,10 @@ def classify_text(text):
             if label not in labels:
                 labels.append(label)
     if not labels:
-        labels = ["unknown"]
-    # Bound the published value. If diagnostics are unexpectedly numerous,
-    # fail closed to the generic label rather than truncate/omit entries.
+        labels = ["unparsed_symbol_line" if re.search(r"(?m)^\s*symbol:", text) else "no_symbol_line"]
+    # Retain seven fixed codes and mark additional errors without raw output.
     if len(labels) > 8:
-        labels = ["unknown"]
+        labels = labels[:7] + ["more"]
     return DETAIL_PREFIX + "_and_".join(labels)
 
 
