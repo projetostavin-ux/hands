@@ -59,7 +59,7 @@ jobs:
               except Exception:
                   pass
           if not cases:
-              print(f"::error title=Robolectric failure::iteration {i}; exact testcase absent; gradle_exit={rc}")
+              print("::error title=Robolectric failure::iteration {}; exact testcase absent; gradle_exit={}".format(i, rc))
           for t in cases:
               errs = [x for x in t if x.tag in ("failure", "error")]
               if rc or errs:
@@ -67,11 +67,11 @@ jobs:
                       msg = e.get("message", "").splitlines()[0][:300]
                       typ = e.get("type", "failure")[:80]
                       frames = [x.strip() for x in (e.text or "").splitlines() if re.search(r"at (app\.hermes\.hands|org\.junit\.)", x)][:4]
-                      detail = f"iteration {i}; test={t.get(\"name\", \"\")}; type={typ}; assertion={msg}; stack={\" | \".join(frames)}"
+                      detail = "iteration {}; test={}; type={}; assertion={}; stack={}".format(i, t.get("name", ""), typ, msg, " | ".join(frames))
                       detail = re.sub(r"[^A-Za-z0-9_.$\[\]:,=<>!() -]", "?", detail).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
                       print("::error title=Sanitized JUnit assertion::" + detail)
                   if not errs:
-                      print(f"::error title=Robolectric process failure::iteration {i}; Gradle exit={rc}")
+                      print("::error title=Robolectric process failure::iteration {}; Gradle exit={}".format(i, rc))
           PY
             if [ "$result" -ne 0 ]; then failures=$((failures + 1)); fi
             if ! grep -R -q "dispatcherBlocksLaunchInputCaptureFocusAndAutomationBeforeDispatch" hands-app/build/test-results/testDebugUnitTest/TEST-*.xml 2>/dev/null; then failures=$((failures + 1)); fi
