@@ -12,6 +12,7 @@ on:
       - ci/virtual-display-probe/prepare-real-javac-sources.py
       - ci/virtual-display-probe/RealAndroidJavacDiagnosticProbe.java
       - ci/virtual-display-probe/test-real-android-javac.py
+      - ci/virtual-display-probe/test-real-javac-failure-sanitization.py
       - ci/virtual-display-probe/JavacDiagnosticCollectorProbe.java
       - ci/virtual-display-probe/test-diagnostic-collector.py
       - ci/virtual-display-probe/test-javac-symbol-candidates.py
@@ -79,6 +80,7 @@ jobs:
           set -euo pipefail
           python3 ci/virtual-display-probe/test-diagnostic-collector.py
           python3 ci/virtual-display-probe/test-javac-symbol-candidates.py
+          python3 ci/virtual-display-probe/test-real-javac-failure-sanitization.py
 
       - name: Compile actual transformed API 31 sources with DiagnosticCollector
         shell: bash
