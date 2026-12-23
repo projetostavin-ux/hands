@@ -1,0 +1,32 @@
+name: Public virtual display preflight diagnosis API 31
+on:
+  push:
+    branches: [exp/public-vd-preflight-diagnose-api31-20261223]
+    paths:
+      - .github/workflows/public-vd-preflight-diagnose-api31.yml
+      - ci/public-vd-preflight-diagnose-api31/**
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Run synthetic API 31 preflight probe
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 31
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: true
+          script: bash ci/public-vd-preflight-diagnose-api31/run-probe.sh
