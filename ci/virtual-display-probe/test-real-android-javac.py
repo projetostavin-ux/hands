@@ -15,9 +15,11 @@ ROW = re.compile(
     r"line=([1-9][0-9]*) column=([1-9][0-9]*) "
     r"category=(SYMBOL_NOT_FOUND|MISSING_TYPE|TYPE_MISMATCH|SYNTAX|ERROR|WARNING|NOTE|OTHER)"
 )
+COUNT = r"(?:0|[1-9]|1[0-9]|2[0-4]|24\+)"
+VISIBLE = r"(?:0|[1-9]|1[0-9]|2[0-4])"
 HEADER = re.compile(
-    r"RESULT compile=(passed|failed) diagnostics=(0|[1-9][0-9]*|24\+) "
-    r"visible=(0|[1-9][0-9]*) suppressed=(0|[1-9][0-9]*|24\+)"
+    rf"RESULT compile=(passed|failed) diagnostics={COUNT} "
+    rf"visible={VISIBLE} suppressed={COUNT}"
 )
 
 
@@ -82,6 +84,18 @@ def main() -> int:
             if forbidden in result.stdout:
                 print("RESULT experiment=failed reason=output_not_sanitized")
                 return 10
+
+        # Only emit workflow commands after every output line passes the strict
+        # allowlist and every source position has been checked against that file.
+        header = HEADER.fullmatch(lines[0])
+        if header.group(1) == "failed":
+            print(f"::warning title=Sanitized javac result::{lines[0]}")
+        else:
+            print(f"::notice title=Sanitized javac result::{lines[0]}")
+        for row in lines[1:]:
+            # ROW.fullmatch above guarantees this contains only fixed labels,
+            # decimal positions, and an allowlisted category (no command syntax).
+            print(f"::notice title=Sanitized javac diagnostic::{row}")
 
         safe_summary = ["# Real Android javac compile-only diagnostic", "", "RESULT experiment=passed", *lines, ""]
         summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
