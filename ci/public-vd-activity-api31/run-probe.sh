@@ -26,4 +26,8 @@ OUT="$(timeout 120s adb shell am instrument -w "$PACKAGE/.ProbeInstrumentation")
 REPORT="$(printf "%s\n" "$OUT" | sed -n "s/^INSTRUMENTATION_RESULT: probe=//p" | head -n1)"
 [[ "$REPORT" =~ ^created=(yes|no)[[:space:]]public=(yes|no)[[:space:]]own_only=(yes|no)[[:space:]]preflight=(allowed|denied|not_run)[[:space:]]launched=(yes|no)[[:space:]]target_display=(match|mismatch|missing|not_run)[[:space:]]sentinel_focus=(yes|no)[[:space:]]exception=(none|[a-z_]+)$ ]] || { echo "RESULT probe=failed report=missing_or_invalid"; exit 3; }
 printf "RESULT %s\n" "$REPORT"
-if [[ "$REPORT" != *"created=yes"* || "$REPORT" != *"public=yes"* || "$REPORT" != *"own_only=yes"* || "$REPORT" != *"preflight=allowed"* || "$REPORT" != *"launched=yes"* || "$REPORT" != *"target_display=match"* || "$REPORT" != *"sentinel_focus=yes"* || "$REPORT" != *"exception=none"* ]]; then echo "RESULT probe=failed_closed"; exit 4; fi
+if [[ "$REPORT" != *"created=yes"* || "$REPORT" != *"public=yes"* || "$REPORT" != *"own_only=yes"* || "$REPORT" != *"preflight=allowed"* || "$REPORT" != *"launched=yes"* || "$REPORT" != *"target_display=match"* || "$REPORT" != *"sentinel_focus=yes"* || "$REPORT" != *"exception=none"* ]]; then
+  echo "::error file=ci/public-vd-activity-api31/ProbeInstrumentation.java,line=74,title=validated probe report::${REPORT}"
+  echo "RESULT probe=failed_closed"
+  exit 4
+fi
