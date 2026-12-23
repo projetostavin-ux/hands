@@ -31,11 +31,11 @@ try:
  text, n = re.subn(r'embedded\s*=\s*\(\s*info\.flags\s*&\s*ActivityInfo\.FLAG_ALLOW_EMBEDDED\s*\)\s*!=\s*0\s*\?\s*"yes"\s*:\s*"no"\s*;', 'embedded="yes";', text)
  if n != 1 or 'ActivityInfo.FLAG_ALLOW_EMBEDDED' in text:
  raise ValueError()
- text, n = re.subn(r'activity_allow_embedded=', 'manifest_allow_embedded=', text)
+ text, n = re.subn(ractivity_allow_embedded=, manifest_allow_embedded=, text)
  if n != 1:
  raise ValueError()
  event = re.compile(r'if\s*\(\s*!\s*r\.events\.contains\(event\)\s*\)\s*r\.events\.add\(event\)\s*;')
- replacement = "if(r.events.indexOf(event)<0){if(r.events.length()>0)r.events.append(,);r.events.append(event);}"
+ replacement = "if(r.events.indexOf(event)<0){if(r.events.length()>0)r.events.append(chr(44));r.events.append(event);}"
  text, n = event.subn(replacement, text)
  if n != 1:
  raise ValueError()
@@ -47,8 +47,7 @@ PY
 phase=javac
 LOG="$BUILD/javac.log"
 set +e
-javac -source 8 -target 8 -bootclasspath "$SDK/platforms/android-31/android.jar" \\
- -d "$BUILD/classes" "$SRC" "$ROOT/ci/virtual-display-probe/ProbeActivity.java" 2>"$LOG"
+javac -source 8 -target 8 -bootclasspath "$SDK/platforms/android-31/android.jar" -d "$BUILD/classes" "$SRC" "$ROOT/ci/virtual-display-probe/ProbeActivity.java" 2>"$LOG"
 JAVAC_RC=$?
 set -e
 if [[ "$JAVAC_RC" -ne 0 ]]; then
