@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: "21"
       - name: Run synthetic-only API 31 emulator probe
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
@@ -36,3 +36,13 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           disable-animations: true
           script: bash ci/public-vd-activity-api31/run-probe.sh
+      - name: Publish sanitized javac diagnostic
+        if: always()
+        shell: bash
+        run: |
+          LOG="${RUNNER_TEMP}/public-vd-api31/javac.stderr"
+          ROOT="${GITHUB_WORKSPACE}/ci/public-vd-activity-api31"
+          if [[ -s "$LOG" ]]; then
+            printf "### Sanitized javac diagnostic\\n\\n" >> "$GITHUB_STEP_SUMMARY"
+            sed -E "s#${ROOT}/##g; s#${ANDROID_HOME}/#<android-sdk>/#g" "$LOG" >> "$GITHUB_STEP_SUMMARY"
+          fi
