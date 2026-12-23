@@ -14,6 +14,8 @@ record_failure() {
   case "$phase:$detail" in
     environment:android_sdk_api31_missing) r=android_sdk_api31_missing ;;
     environment:build_tools_missing) r=build_tools_missing ;;
+    environment:lambda_stubs_missing) r=lambda_stubs_missing ;;
+    environment:invalid_compile_only_mode) r=invalid_compile_only_mode ;;
     compilation:javac_symbol|compilation:javac_symbol_*) r=javac_symbol ;;
     compilation:javac_missing_type) r=javac_missing_type ;;
     compilation:javac_type_mismatch) r=javac_type_mismatch ;;
@@ -39,7 +41,11 @@ on_exit() {
 }
 trap on_exit EXIT
 fail() { phase="$1"; reason="$2"; detail="$3"; exit "$4"; }
-mkdir -p "$BUILD/classes" "$BUILD/dex"
+COMPILE_ONLY="${VDPROBE_COMPILE_ONLY:-0}"
+if [[ "$COMPILE_ONLY" != 0 && "$COMPILE_ONLY" != 1 ]]; then
+  fail environment invalid_compile_only_mode invalid_compile_only_mode 2
+fi
+mkdir -p "$BUILD/classes"
 if [[ -z "$SDK" || ! -s "$SDK/platforms/android-31/android.jar" ]]; then
   fail environment android_sdk_api31_missing none 2
 fi
@@ -53,15 +59,22 @@ if [[ -d "$SDK/build-tools" ]]; then
   fi
 fi
 for tool in aapt d8 apksigner; do
-  [[ -n "$BT" && -x "$BT/$tool" ]] || fail environment build_tools_missing build_tools_missing 2
+  if [[ "$COMPILE_ONLY" != 1 ]]; then
+    [[ -n "$BT" && -x "$BT/$tool" ]] || fail environment build_tools_missing build_tools_missing 2
+  fi
 done
+LAMBDA_STUBS="$BT/core-lambda-stubs.jar"
+[[ -n "$BT" && -s "$LAMBDA_STUBS" ]] || fail environment lambda_stubs_missing lambda_stubs_missing 2
+if [[ "$COMPILE_ONLY" != 1 ]]; then mkdir -p "$BUILD/dex"; fi
 
 phase=packaging
 detail=none
-"$BT/aapt" package -f --min-sdk-version 31 --target-sdk-version 31 -M "$ROOT/AndroidManifest.xml" -I "$ANDROID_JAR" -F "$BUILD/unsigned.apk" >/dev/null 2>&1
+if [[ "$COMPILE_ONLY" != 1 ]]; then
+  "$BT/aapt" package -f --min-sdk-version 31 --target-sdk-version 31 -M "$ROOT/AndroidManifest.xml" -I "$ANDROID_JAR" -F "$BUILD/unsigned.apk" >/dev/null 2>&1
+fi
 phase=compilation
 detail=javac_other
-if ! javac -source 8 -target 8 -bootclasspath "$ANDROID_JAR" -d "$BUILD/classes" "$ROOT/ProbeInstrumentation.java" "$ROOT/ProbeActivity.java" 2>"$BUILD/javac.log"; then
+if ! javac -source 8 -target 8 -bootclasspath "$ANDROID_JAR:$LAMBDA_STUBS" -d "$BUILD/classes" "$ROOT/ProbeInstrumentation.java" "$ROOT/ProbeActivity.java" 2>"$BUILD/javac.log"; then
   detail="$(python3 - "$BUILD/javac.log" "$ROOT/javac-symbol-diagnostic.py" <<'PY'
 from pathlib import Path
 import runpy, sys
@@ -77,6 +90,11 @@ PY
 )"
   rm -f "$BUILD/javac.log"
   exit 3
+fi
+rm -f "$BUILD/javac.log"
+if [[ "$COMPILE_ONLY" == 1 ]]; then
+  printf '%s\n' 'RESULT stage=compilation rc=0 mode=compile_only'
+  exit 0
 fi
 phase=packaging
 detail=none
