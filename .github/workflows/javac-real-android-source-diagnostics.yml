@@ -73,6 +73,26 @@ jobs:
             echo '::error title=Android SDK setup::api31_unavailable'
             exit 1
           fi
+          LAMBDA_STUBS="$(find "$SDK/build-tools" -mindepth 2 -maxdepth 2 -type f -name core-lambda-stubs.jar -print 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [[ -z "$LAMBDA_STUBS" ]]; then
+            if [[ -z "$SDKMANAGER" ]]; then
+              echo '::error title=Android SDK setup::lambda_stubs_unavailable'
+              exit 1
+            fi
+            LOG="$RUNNER_TEMP/build-tools-install-private"
+            if ! "$SDKMANAGER" --sdk_root="$SDK" 'build-tools;35.0.0' >"$LOG" 2>&1; then
+              rm -f "$LOG"
+              echo '::error title=Android SDK setup::lambda_stubs_unavailable'
+              exit 1
+            fi
+            rm -f "$LOG"
+            LAMBDA_STUBS="$SDK/build-tools/35.0.0/core-lambda-stubs.jar"
+          fi
+          if [[ ! -s "$LAMBDA_STUBS" ]]; then
+            echo '::error title=Android SDK setup::lambda_stubs_unavailable'
+            exit 1
+          fi
+          echo "ANDROID_LAMBDA_STUBS=$LAMBDA_STUBS" >> "$GITHUB_ENV"
 
       - name: Preserve existing synthetic tests
         shell: bash
