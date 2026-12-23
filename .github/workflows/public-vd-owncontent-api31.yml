@@ -36,13 +36,15 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           disable-animations: true
           script: bash ci/public-vd-activity-api31/run-probe.sh
-      - name: Publish sanitized javac diagnostic
+      - name: Publish sanitized javac diagnostic as annotation
         if: always()
         shell: bash
         run: |
           LOG="${RUNNER_TEMP}/public-vd-api31/javac.stderr"
           ROOT="${GITHUB_WORKSPACE}/ci/public-vd-activity-api31"
-          if [[ -s "$LOG" ]]; then
-            printf "### Sanitized javac diagnostic\\n\\n" >> "$GITHUB_STEP_SUMMARY"
-            sed -E "s#${ROOT}/##g; s#${ANDROID_HOME}/#<android-sdk>/#g" "$LOG" >> "$GITHUB_STEP_SUMMARY"
-          fi
+          [[ -s "$LOG" ]] || exit 0
+          CLEAN="$(sed -E "s#${ROOT}/##g; s#${ANDROID_HOME}/#<android-sdk>/#g" "$LOG")"
+          CLEAN="${CLEAN//\%/\%25}"
+          CLEAN="${CLEAN//$\x27\\r\x27/\%0D}"
+          CLEAN="${CLEAN//$\x27\\n\x27/\%0A}"
+          echo "::error file=ci/public-vd-activity-api31/ProbeInstrumentation.java,line=74,title=javac diagnostic::${CLEAN}"
