@@ -21,27 +21,27 @@ source, manifest = map(Path, sys.argv[1:])
 try:
  text = source.read_text()
  root = ET.fromstring(manifest.read_text())
- ns = '{http://schemas.android.com/apk/res/android}'
- matches = [a for a in root.findall('./application/activity')
- if a.get(ns + 'name') == '.ProbeActivity']
- if len(matches) != 1 or matches[0].get(ns + 'allowEmbedded') != 'true':
+ ns = "{http://schemas.android.com/apk/res/android}"
+ matches = [a for a in root.findall("./application/activity")
+ if a.get(ns + "name") == ".ProbeActivity"]
+ if len(matches) != 1 or matches[0].get(ns + "allowEmbedded") != "true":
  raise ValueError()
  # The API-31 public SDK omits FLAG_ALLOW_EMBEDDED. Report the declared
  # manifest attribute, not an internal ActivityInfo flag/API.
- text, n = re.subn(r'embedded\s*=\s*\(\s*info\.flags\s*&\s*ActivityInfo\.FLAG_ALLOW_EMBEDDED\s*\)\s*!=\s*0\s*\?\s*"yes"\s*:\s*"no"\s*;', 'embedded="yes";', text)
- if n != 1 or 'ActivityInfo.FLAG_ALLOW_EMBEDDED' in text:
+ text, n = re.subn(r"embedded\s*=\s*\(\s*info\.flags\s*&\s*ActivityInfo\.FLAG_ALLOW_EMBEDDED\s*\)\s*!=\s*0\s*\?\s*\"yes\"\s*:\s*\"no\"\s*;", "embedded=\"yes\";", text)
+ if n != 1 or "ActivityInfo.FLAG_ALLOW_EMBEDDED" in text:
  raise ValueError()
- text, n = re.subn(ractivity_allow_embedded=, manifest_allow_embedded=, text)
+ text, n = re.subn("activity_allow_embedded=", "manifest_allow_embedded=", text)
  if n != 1:
  raise ValueError()
- event = re.compile(r'if\s*\(\s*!\s*r\.events\.contains\(event\)\s*\)\s*r\.events\.add\(event\)\s*;')
+ event = re.compile(r"if\s*\(\s*!\s*r\.events\.contains\(event\)\s*\)\s*r\.events\.add\(event\)\s*;")
  replacement = "if(r.events.indexOf(event)<0){if(r.events.length()>0)r.events.append((char)44);r.events.append(event);}"
  text, n = event.subn(replacement, text)
  if n != 1:
  raise ValueError()
  source.write_text(text)
 except Exception:
- print('RESULT stage=source_prepare rc=2 reason=source_transform_mismatch')
+ print("RESULT stage=source_prepare rc=2 reason=source_transform_mismatch")
  sys.exit(2)
 PY
 phase=javac
@@ -54,15 +54,15 @@ if [[ "$JAVAC_RC" -ne 0 ]]; then
  python3 - "$LOG" "$JAVAC_RC" <<'PY'
 from pathlib import Path
 import re, sys
-s = Path(sys.argv[1]).read_text(errors='replace')
+s = Path(sys.argv[1]).read_text(errors="replace")
 rc = int(sys.argv[2])
-if 'cannot find symbol' in s: kind = 'javac_symbol'
-elif 'does not exist' in s: kind = 'javac_missing_type'
-elif 'incompatible types' in s: kind = 'javac_type_mismatch'
-elif 'expected' in s or 'illegal start' in s: kind = 'javac_syntax'
-else: kind = 'javac_other'
-count = min(99, len(re.findall(r'\berror:\s', s)))
-print('RESULT stage=javac rc=%d class=%s errors=%d' % (rc, kind, count))
+if "cannot find symbol" in s: kind = "javac_symbol"
+elif "does not exist" in s: kind = "javac_missing_type"
+elif "incompatible types" in s: kind = "javac_type_mismatch"
+elif "expected" in s or "illegal start" in s: kind = "javac_syntax"
+else: kind = "javac_other"
+count = min(99, len(re.findall(r"\\berror:\\s", s)))
+print("RESULT stage=javac rc=%d class=%s errors=%d" % (rc, kind, count))
 PY
  exit 3
 fi
