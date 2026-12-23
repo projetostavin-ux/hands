@@ -53,6 +53,7 @@ def make_case(base, script, with_stub=True):
     env.update({
         "ANDROID_HOME": str(sdk),
         "ANDROID_SDK_ROOT": str(sdk),
+        "GITHUB_WORKSPACE": str(case),
         "RUNNER_TEMP": str(case / "tmp"),
         "VDPROBE_STATUS_FILE": str(status),
         "VDPROBE_COMPILE_ONLY": "1",

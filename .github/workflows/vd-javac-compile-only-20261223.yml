@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   compile-only:
-    if: ${{ github.run_number <= 2 }}
+    if: ${{ github.run_number <= 3 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
