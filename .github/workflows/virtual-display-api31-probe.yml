@@ -2,7 +2,7 @@ name: Inert virtual display API 31 probe
 
 on:
   push:
-    branches: [probe-virtual-display-api31, exp/own-activity-private-vd-api31-diagnose, exp/presentation-activity-gate-api31-20261223, exp/diagnose-public-activity-api31-20261223]
+    branches: [probe-virtual-display-api31, exp/own-activity-private-vd-api31-diagnose, exp/presentation-activity-gate-api31-20261223, exp/diagnose-public-activity-api31-20261223, exp/android12-public-runtime-facts-20261223]
     paths:
       - .github/workflows/virtual-display-api31-probe.yml
       - ci/virtual-display-probe/**
@@ -30,12 +30,13 @@ jobs:
           test -r /dev/kvm && test -w /dev/kvm
 
       - name: Set up pinned Java
-        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffbf961
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Build and run on disposable Android 12 emulator
+        id: emulator_probe
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 31
@@ -44,4 +45,42 @@ jobs:
           profile: pixel_6
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           disable-animations: true
-          script: bash ci/virtual-display-probe/compile-and-run.sh
+          script: bash ci/virtual-display-probe/sanitized-run.sh
+
+      - name: Expose sanitized probe outcome
+        if: always()
+        env:
+          EMULATOR_OUTCOME: ${{ steps.emulator_probe.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMP="${RUNNER_TEMP:-/tmp}"
+          STATE="$TMP/vdprobe-sanitized-state"
+          REPORT="$TMP/vdprobe-sanitized-report"
+          if [[ -s "$STATE" ]]; then
+            RESULT="$(head -n 1 "$STATE")"
+            [[ "$RESULT" =~ ^stage=[a-z_]+\ rc=[0-9]{1,3}\ reason=[a-z_]+\ detail=[a-z_]+$ ]] || RESULT="stage=report rc=1 reason=invalid_sanitized_state detail=none"
+          else
+            RESULT="stage=emulator_runner rc=1 reason=runner_failed_before_script detail=none"
+          fi
+          OUTCOME="${EMULATOR_OUTCOME:-unknown}"
+          [[ "$OUTCOME" =~ ^(success|failure|cancelled|skipped)$ ]] || OUTCOME=unknown
+          echo "::notice title=Sanitized probe status::$RESULT action=$OUTCOME"
+          echo "$RESULT action=$OUTCOME" >> "$GITHUB_STEP_SUMMARY"
+          if [[ -s "$REPORT" ]]; then
+            mapfile -t FACTS < "$REPORT"
+            if [[ "${#FACTS[@]}" -eq 3 && "${FACTS[0]}" =~ ^feature_secondary=(yes|no|unknown)\ permission_activity_embedding=(granted|denied|unknown)\ manifest_allow_embedded=(yes|no|unknown)\ process_uid_matches_app=(yes|no|unknown)\ display_flags=-?[0-9]+$ && "${FACTS[1]}" =~ ^created=(yes|no)\ private=(yes|no)\ display_id=-?[0-9]+\ presentation_shown=(yes|no)\ preflight_before=(allowed|denied|error|not_run)\ preflight_after=(allowed|denied|error|not_run)\ launch=(not_attempted|preflight_denied_abort|start_returned|secondary_lifecycle_verified|lifecycle_or_display_mismatch|security_denied|runtime_rejected)\ primary_events=[[:alnum:]_,+.-]+\ primary_focus_before=(yes|no|unknown)\ primary_focus_after=(yes|no|unknown)\ secondary_events=[[:alnum:]_,+.-]+\ secondary_display=-?[0-9]+\ secondary_task=-?[0-9]+\ error=[a-z_]+\ scope=synthetic_own_activity_no_input_no_privileged_api$ && "${FACTS[2]}" =~ ^proof=(presentation_window_does_not_authorize_activity_start|own_activity_lifecycle_on_secondary_verified)$ ]]; then
+              echo "::notice title=Sanitized runtime facts::${FACTS[0]}"
+              echo "::notice title=Sanitized synthetic probe::${FACTS[1]}"
+              echo "::notice title=Sanitized proof::${FACTS[2]}"
+              printf '%s
+' "${FACTS[@]}" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo '::error title=Sanitized report::validation_failed'
+              exit 1
+            fi
+          fi
+          if [[ "$OUTCOME" != success || "$RESULT" != 'stage=probe rc=0 reason=completed detail=none' ]]; then
+            echo "::error title=Sanitized probe failure::$RESULT action=$OUTCOME"
+            exit 1
+          fi
