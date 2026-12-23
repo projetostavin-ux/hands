@@ -12,6 +12,14 @@ keytool -genkeypair -noprompt -keystore "$BUILD/probe.keystore" -storepass andro
 "$BT/apksigner" sign --ks "$BUILD/probe.keystore" --ks-pass pass:android --key-pass pass:android --out "$BUILD/probe.apk" "$BUILD/unsigned.apk"
 adb install -t "$BUILD/probe.apk" >/dev/null; adb logcat -c
 OUT="$(timeout 120s adb shell am instrument -w "$PKG/.ProbeInstrumentation")"; printf "%s\n" "$OUT"
-adb logcat -d -s System.out:I | grep "VD_DIAG" || true
+DIAG="$(adb logcat -d -s System.out:I | grep "VD_DIAG case=" || true)"
+printf "%s\n" "$DIAG"
+while IFS= read -r line; do
+  safe=""
+  for token in $line; do
+    case "$token" in case=public_own|case=public_own_presentation|created=yes|created=no|preflight=allowed|preflight=denied|preflight=not_run|launched=yes|launched=no|target_display=match|target_display=mismatch|target_display=missing|target_display=skipped_preflight_denied|error=none|error=create_failed|error=not_public|error=security_exception|error=runtime_exception) safe="$safe $token";; esac
+  done
+  [[ -n "$safe" ]] && echo "::notice title=Sanitized virtual-display preflight::${safe# }"
+done <<< "$DIAG"
 printf "%s\n" "$OUT" | grep -q "diagnostic=.*cases=2" || { echo "RESULT diagnostic=failed missing_two_case_summary"; exit 3; }
-echo "RESULT diagnostic=complete; consult VD_DIAG lines above for each mode"
+echo "RESULT diagnostic=complete; sanitized annotations emitted above"
