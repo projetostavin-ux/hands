@@ -75,6 +75,7 @@ jobs:
           report = report.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
           print("::error title=Gradle validation failure::phase=gradle-tests-and-assemble; " + report)
           PY
+            python3 -c 'import glob,xml.etree.ElementTree as E,re; files=glob.glob('"'"'hands-app/build/test-results/testDebugUnitTest/TEST-*.xml'"'"'); [(print('"'"'::error title=JUnit failure::test='"'"'+re.sub(r'"'"'[^A-Za-z0-9_.$\[\]-]'"'"','"'"'_'"'"',t.get('"'"'name'"'"','"'"'unknown'"'"'))+'"'"'; type='"'"'+re.sub(r'"'"'[^A-Za-z0-9_.$]'"'"','"'"'_'"'"',f.get('"'"'type'"'"','"'"'unknown'"'"'))+'"'"'; locations='"'"'+'"'"','"'"'.join(re.findall(r'"'"'[A-Za-z0-9_$]+\.kt:[0-9]+'"'"',(f.text or '"'"''"'"'))[:8]))) for p in files for t in E.parse(p).iter('"'"'testcase'"'"') for f in t if f.tag in ('"'"'failure'"'"','"'"'error'"'"')]' || true
             exit "$result"
           fi
           echo "Robolectric boundary tests passed; debug APK assembled." >> "$GITHUB_STEP_SUMMARY"
