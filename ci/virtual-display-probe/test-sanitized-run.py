@@ -103,6 +103,14 @@ class SanitizedRunTests(unittest.TestCase):
         self.assertEqual(report, '')
         self.assertNotIn(SENTINEL, proc.stdout+proc.stderr+state)
 
+    def test_arbitrary_javac_symbol_detail_fails_closed_without_leak(self):
+        status = f'stage=compilation rc=3 reason=javac_symbol detail=javac_symbol_{SENTINEL}'
+        proc, state, report, _ = self.run_case(status, 3, 'raw '+SENTINEL)
+        self.assertEqual(proc.returncode, 0)
+        self.assertEqual(state, 'stage=report rc=1 reason=unclassified_script_failure detail=none\n')
+        self.assertEqual(report, '')
+        self.assertNotIn(SENTINEL, proc.stdout+proc.stderr+state+report)
+
     def test_status_rc_mismatch_fails_closed(self):
         proc, state, report, _ = self.run_case('stage=signing rc=7 reason=tool_failure detail=none', 8)
         self.assertEqual(state, 'stage=report rc=1 reason=unclassified_script_failure detail=none\n')
