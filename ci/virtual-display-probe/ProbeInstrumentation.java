@@ -66,7 +66,8 @@ public final class ProbeInstrumentation extends Instrumentation {
 
             reader = ImageReader.newInstance(320, 240, PixelFormat.RGBA_8888, 3);
             vd = dm.createVirtualDisplay("presentation-activity-gate", 320, 240, 160,
-                    reader.getSurface(), DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
+                    reader.getSurface(), DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+                | DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION);
             if (vd == null) {
                 error = "display_create_null";
                 return report(created, privateDisplay, displayId, presentationShown,
