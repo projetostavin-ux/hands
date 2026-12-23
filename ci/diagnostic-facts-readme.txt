@@ -1,2 +1,0 @@
-test quoted
-and "quoted"
