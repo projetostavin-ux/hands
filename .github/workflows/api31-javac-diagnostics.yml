@@ -1,0 +1,48 @@
+name: API 31 javac-only diagnostics
+on:
+  push:
+    branches: [exp/presentation-activity-gate-api31-20261223]
+    paths: [.github/workflows/api31-javac-diagnostics.yml]
+permissions:
+  contents: read
+jobs:
+  javac:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Install API 31 platform
+        run: sdkmanager 'platforms;android-31'
+      - name: Compile transformed synthetic probe only
+        shell: bash
+        run: |
+          set -euo pipefail
+          SRC=ci/virtual-display-probe/ProbeInstrumentation.java
+          python3 - $SRC <<'PY'
+          from pathlib import Path
+          import sys
+          p=Path(sys.argv[1]); s=p.read_text()
+          pairs=[('runOnMainSync(p::dismiss);','runOnMainSync(new Runnable() { @Override public void run() { p.dismiss(); } });'),('p.getWindow().getDecorView().post(() -> visible.set(p.isShowing()\n                        && p.getWindow().getDecorView().isAttachedToWindow()\n                        && p.getWindow().getDecorView().getVisibility() == View.VISIBLE));','p.getWindow().getDecorView().post(new Runnable() {\n                    @Override public void run() {\n                        visible.set(p.isShowing()\n                                && p.getWindow().getDecorView().isAttachedToWindow()\n                                && p.getWindow().getDecorView().getVisibility() == View.VISIBLE);\n                    }\n                });')]
+          for a,b in pairs:
+            if a not in s: raise SystemExit('transform mismatch; stopped')
+            s=s.replace(a,b,1)
+          p.write_text(s)
+          PY
+          mkdir -p $RUNNER_TEMP/classes
+          if ! javac -source 8 -target 8 -bootclasspath $ANDROID_HOME/platforms/android-31/android.jar -d $RUNNER_TEMP/classes $SRC 2>$RUNNER_TEMP/javac.log; then
+            python3 - $RUNNER_TEMP/javac.log <<'PY'
+          from pathlib import Path
+          import re,sys
+          s=Path(sys.argv[1]).read_text()
+          s=re.sub(r'(?i)(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})','[REDACTED]',s)
+          for line in s.splitlines()[:25]: print('::error title=javac API31::'+line.replace('%','%25').replace('\r','%0D'))
+          PY
+            exit 1
+          fi
