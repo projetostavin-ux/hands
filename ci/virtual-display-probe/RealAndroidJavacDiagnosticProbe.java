@@ -145,18 +145,23 @@ public final class RealAndroidJavacDiagnosticProbe {
     }
 
     private static void run(Path instrumentation, Path activity, Path androidJar, Path classes,
-                            boolean emitCandidateBooleans) throws Exception {
+                            Path lambdaStubs, boolean emitCandidateBooleans) throws Exception {
         phase = "source_validation";
         instrumentation = instrumentation.toRealPath();
         activity = activity.toRealPath();
         androidJar = androidJar.toRealPath();
+        lambdaStubs = lambdaStubs.toRealPath();
         if (!INSTRUMENTATION.equals(labelFor(instrumentation)) || !ACTIVITY.equals(labelFor(activity))
                 || instrumentation.equals(activity) || !instrumentation.getParent().equals(activity.getParent())
                 || !"sources".equals(instrumentation.getParent().getFileName().toString())
                 || !"android.jar".equals(androidJar.getFileName().toString())
                 || androidJar.getParent() == null
                 || !"android-31".equals(androidJar.getParent().getFileName().toString())
-                || !Files.isRegularFile(androidJar)) throw new IllegalArgumentException();
+                || !Files.isRegularFile(androidJar)
+                || !"core-lambda-stubs.jar".equals(lambdaStubs.getFileName().toString())
+                || lambdaStubs.getParent() == null || lambdaStubs.getParent().getParent() == null
+                || !"build-tools".equals(lambdaStubs.getParent().getParent().getFileName().toString())
+                || !Files.isRegularFile(lambdaStubs)) throw new IllegalArgumentException();
         phase = "output_prepare";
         Files.createDirectories(classes);
 
@@ -181,7 +186,8 @@ public final class RealAndroidJavacDiagnosticProbe {
                 StandardCharsets.UTF_8)) {
             Iterable<? extends JavaFileObject> units = manager.getJavaFileObjects(instrumentation, activity);
             List<String> options = List.of("-source", "8", "-target", "8", "-bootclasspath",
-                    androidJar.toString(), "-proc:none", "-encoding", "UTF-8", "-d", classes.toString());
+                    androidJar.toString() + System.getProperty("path.separator") + lambdaStubs.toString(),
+                    "-proc:none", "-encoding", "UTF-8", "-d", classes.toString());
             try {
                 System.setOut(discard);
                 System.setErr(discard);
@@ -237,8 +243,13 @@ public final class RealAndroidJavacDiagnosticProbe {
         try {
             phase = "self_test";
             selfTest();
+            phase = "source_validation";
+            String configuredLambdaStubs = System.getenv("ANDROID_LAMBDA_STUBS");
+            if (configuredLambdaStubs == null || configuredLambdaStubs.isEmpty()) {
+                throw new IllegalStateException();
+            }
             run(Path.of(args[0]), Path.of(args[1]), Path.of(args[2]), Path.of(args[3]),
-                    "baseline".equals(args[4]));
+                    Path.of(configuredLambdaStubs), "baseline".equals(args[4]));
         } catch (Throwable failure) {
             // Only the fixed phase marker escapes; never emit exception or compiler text.
             System.out.println("RESULT status=diagnostic_experiment_failed phase=" + phase);
