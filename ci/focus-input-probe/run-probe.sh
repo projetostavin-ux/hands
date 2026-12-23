@@ -26,5 +26,25 @@ REPORT="$(printf "%s\n" "$OUT" | sed -n "s/^INSTRUMENTATION_RESULT: probe=//p" |
   printf "Probe unavailable: instrumentation_exit=%s stage=%s reason=%s\n" "$RC" "$phase" "$REASON" > "$GITHUB_STEP_SUMMARY"
   echo "::error title=Sanitized probe diagnosis::probe unavailable; exit=$RC; stage=$phase; reason=$REASON"
   exit 3
-fi; printf "RESULT %s\n" "$REPORT"; printf "%s\n" "$REPORT" > "$GITHUB_STEP_SUMMARY"; echo "Synthetic API 31 only. The probe creates one owned private virtual display and observes one primary-display sentinel instance. It does not launch activities on the virtual display and injects no input. Creation denial/failure is reported without retry or bypass. Focus observations describe only the sentinel in this run; no claim of cross-display input isolation, device isolation, or Hands behavior." >> "$GITHUB_STEP_SUMMARY"
+fi
+# Publish only exact, whitelisted RESULT fields. Never forward raw instrumentation output.
+SAFE_REPORT=""
+read -r -a RESULT_FIELDS <<< "$REPORT"
+for token in "${RESULT_FIELDS[@]}"; do
+  case "$token" in
+    display_create=created|display_create=returned_null|display_create=denied_security_exception|display_create=failed_runtime_exception|display_create=setup_denied_security_exception|display_create=setup_failed_runtime_exception|display_create=not_attempted|id_valid=yes|id_valid=no|display_private=yes|display_private=no|focus_before=yes|focus_before=no|resumed_before=yes|resumed_before=no|focus_after=yes|focus_after=no|resumed_after=yes|resumed_after=no|launch=not_attempted|input=not_injected|cross_display_isolation=not_tested)
+      SAFE_REPORT+="${SAFE_REPORT:+ }$token" ;;
+    *) ;;
+  esac
+done
+if [[ -z "$SAFE_REPORT" ]]; then
+  echo "RESULT probe=unavailable reason=no_whitelisted_fields"
+  echo "::warning title=Sanitized probe metrics::No whitelisted RESULT fields were available."
+  echo "Probe unavailable: no whitelisted RESULT fields." > "$GITHUB_STEP_SUMMARY"
+  exit 5
+fi
+printf "RESULT %s\n" "$SAFE_REPORT"
+echo "::notice title=Sanitized probe metrics::$SAFE_REPORT"
+printf "%s\n" "$SAFE_REPORT" > "$GITHUB_STEP_SUMMARY"
+echo "Synthetic API 31 only. The probe creates one owned private virtual display and observes one primary-display sentinel instance. It does not launch activities on the virtual display and injects no input. Creation denial/failure is reported without retry or bypass. Focus observations describe only the sentinel in this run; no claim of cross-display input isolation, device isolation, or Hands behavior." >> "$GITHUB_STEP_SUMMARY"
 if [[ "$RC" -ne 0 ]]; then echo "RESULT probe=instrumentation_nonzero exit=$RC"; exit 5; fi
